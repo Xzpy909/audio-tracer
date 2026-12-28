@@ -4,6 +4,7 @@
 //!
 //! - [`wav`] and [`pcm`] for WAV files, and samples without compression
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
+//! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`dts`] for DTS, also when it is packed for audio CDs
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
 //!
@@ -16,6 +17,7 @@
 //! afterwards.
 
 pub mod ac3;
+pub mod alac;
 pub mod dts;
 pub mod ogg;
 pub mod pcm;

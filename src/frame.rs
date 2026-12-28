@@ -88,6 +88,18 @@ impl Frame {
         Frame { sample_rate, speakers, channels }
     }
 
+    /// Makes a frame from whole numbers with this many bits.
+    pub(crate) fn from_whole(
+        sample_rate: u32,
+        speakers: &[Speaker],
+        channels: &[Vec<i32>],
+        depth: u32,
+    ) -> Self {
+        let scale = 1.0 / (1u32 << (depth - 1)) as f32;
+        let convert = |channel: &Vec<i32>| channel.iter().map(|&s| s as f32 * scale).collect();
+        Frame::new(sample_rate, speakers, channels.iter().map(convert).collect())
+    }
+
     /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
