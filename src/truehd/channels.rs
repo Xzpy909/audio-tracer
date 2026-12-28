@@ -80,7 +80,13 @@ impl Part {
         let has_size = bits.flag()?;
         // A check of the samples before, and how loud to play this
         bits.skip(8 + 16)?;
-        if first > last + 1 || last >= count || (has_noise_channels && count > CHANNELS - 2) {
+        // A part without channels of its own can have fewer channels in the end than there were
+        // before it.
+        let is_empty = first == last + 1;
+        if first > last + 1
+            || (last >= count && !is_empty)
+            || (has_noise_channels && count > CHANNELS - 2)
+        {
             return Err(DAMAGED);
         }
         let mut order = [0; CHANNELS];
