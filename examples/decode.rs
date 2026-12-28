@@ -3,7 +3,7 @@
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
 use audio_tracer::{
-    ac3, aiff, ape, au, caf, dsd, dts, mp2, musepack, truehd, tta, vorbis, wav, wavpack, wma,
+    ac3, aiff, ape, au, caf, dsd, dts, mp1, mp2, musepack, truehd, tta, vorbis, wav, wavpack, wma,
     DecodeError, Frame,
 };
 use std::error::Error;
@@ -40,7 +40,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
         }
-        // For the layers I and III, the bits after the first 13 are others.
+        // The two bits after the first 13 tell the layer.
+        [0xff, 0xf6 | 0xf7 | 0xfe | 0xff, ..] => {
+            let mut decoder = mp1::Decoder::new();
+            for packet in mp1::Mp1Reader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
         [0xff, 0xf4 | 0xf5 | 0xfc | 0xfd, ..] => {
             let mut decoder = mp2::Decoder::new();
             for packet in mp2::Mp2Reader::new(&file) {

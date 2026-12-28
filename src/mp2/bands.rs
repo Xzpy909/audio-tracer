@@ -2,16 +2,17 @@
 
 use super::header::Header;
 use crate::bits::BitReader;
-use crate::error::Result;
+use crate::error::{DecodeError, Result};
 
 /// How many bands there are.
 pub(crate) const BANDS: usize = 32;
 
-/// How many samples each band has in a frame.
-pub(super) const BAND_SAMPLES: usize = 36;
+/// How many samples each band has in a frame of MP2, and of MP1.
+const BAND_SAMPLES: usize = 36;
+const FIRST_BAND_SAMPLES: usize = 12;
 
 /// The samples of a channel. The first index is the time.
-pub(super) type Bands = [[f32; BANDS]; BAND_SAMPLES];
+pub(super) type Bands = Vec<[f32; BANDS]>;
 
 /// How many different values the samples of a band can have, for each number that a frame can
 /// give. There are 4, 8 or 16 of them.
@@ -49,7 +50,68 @@ struct Band {
     scales: [f32; 3],
 }
 
-/// Reads all channels. The bits are after the header.
+/// Reads all channels of an MP1 frame. The bits are after the header.
+pub(super) fn read_first_bands(header: &Header, bits: &mut BitReader) -> Result<Vec<Bands>> {
+    if header.has_check {
+        bits.skip(16)?;
+    }
+    let channels = header.channels;
+    let mut sizes = [[0; 2]; BANDS];
+    for (i, sizes) in sizes.iter_mut().enumerate() {
+        for channel in 0..channels {
+            sizes[channel] = if channel == 1 && i >= header.joint_start {
+                sizes[0]
+            } else {
+                match bits.bits(4)? {
+                    0 => 0,
+                    15 => return Err(DecodeError::Invalid("an MP1 frame has samples of no size")),
+                    size => size + 1,
+                }
+            };
+        }
+    }
+    let mut scales = [[0.0; 2]; BANDS];
+    for (sizes, scales) in sizes.iter().zip(&mut scales) {
+        for (&size, scale) in sizes.iter().zip(scales) {
+            if size > 0 {
+                *scale = read_scale(bits)?;
+            }
+        }
+    }
+
+    let mut output = vec![vec![[0.0; BANDS]; FIRST_BAND_SAMPLES]; channels];
+    for time in 0..FIRST_BAND_SAMPLES {
+        for (i, (sizes, scales)) in sizes.iter().zip(&scales).enumerate() {
+            let mut sample = 0.0;
+            for (channel, output) in output.iter_mut().enumerate() {
+                let size = sizes[channel];
+                if size == 0 {
+                    continue;
+                }
+                if channel == 0 || i < header.joint_start {
+                    let steps = (1 << size) - 1;
+                    sample = to_sample(bits.bits(size)?, steps) / steps as f32;
+                }
+                output[time][i] = sample * scales[channel];
+            }
+        }
+    }
+    Ok(output)
+}
+
+/// Reads how loud the samples of a band are.
+fn read_scale(bits: &mut BitReader) -> Result<f32> {
+    Ok(2f32.powf(1.0 - bits.bits(6)? as f32 / 3.0))
+}
+
+/// Puts 0 in the middle of the numbers from 0 to `steps - 1`. The result has to be divided by
+/// `steps`.
+#[inline]
+fn to_sample(number: u32, steps: u32) -> f32 {
+    (2 * number as i32 + 1 - steps as i32) as f32
+}
+
+/// Reads all channels of an MP2 frame. The bits are after the header.
 pub(super) fn read_bands(header: &Header, bits: &mut BitReader) -> Result<Vec<Bands>> {
     if header.has_check {
         bits.skip(16)?;
@@ -83,7 +145,7 @@ pub(super) fn read_bands(header: &Header, bits: &mut BitReader) -> Result<Vec<Ba
     for (band, shared) in bands.iter_mut().zip(shared) {
         for (band, shared) in band.iter_mut().zip(shared) {
             if band.steps > 0 {
-                let mut scale = || Ok(2f32.powf(1.0 - bits.bits(6)? as f32 / 3.0));
+                let mut scale = || read_scale(bits);
                 let first = scale()?;
                 let second = if matches!(shared, 0 | 3) { scale()? } else { first };
                 let third = if matches!(shared, 0 | 1) { scale()? } else { second };
@@ -92,7 +154,7 @@ pub(super) fn read_bands(header: &Header, bits: &mut BitReader) -> Result<Vec<Ba
         }
     }
 
-    let mut output = vec![[[0.0; BANDS]; BAND_SAMPLES]; channels];
+    let mut output = vec![vec![[0.0; BANDS]; BAND_SAMPLES]; channels];
     for start in (0..BAND_SAMPLES).step_by(3) {
         for (i, band) in bands.iter().enumerate() {
             let mut samples = [0.0; 3];
@@ -128,5 +190,5 @@ fn read_samples(bits: &mut BitReader, steps: u32) -> Result<[f32; 3]> {
         }
     };
     let factor = 1.0 / steps as f32;
-    Ok(numbers.map(|number| (2 * number as i32 + 1 - steps as i32) as f32 * factor))
+    Ok(numbers.map(|number| to_sample(number, steps) * factor))
 }
