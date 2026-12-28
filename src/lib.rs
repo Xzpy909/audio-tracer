@@ -13,6 +13,7 @@
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs
 //! - [`mp1`] for MP1, also known as MPEG audio layer I
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
+//! - [`mp3`] for MP3, also known as MPEG audio layer III
 //! - [`musepack`] for Musepack
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
@@ -50,6 +51,7 @@ pub mod dts;
 pub mod lpcm;
 pub mod mp1;
 pub mod mp2;
+pub mod mp3;
 pub mod musepack;
 pub mod objects;
 pub mod ogg;

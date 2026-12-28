@@ -2,8 +2,8 @@
 
 Audio decoders in pure Rust, with no dependencies and no unsafe code.
 
-This is the place for formats that do not have their own tracer. AAC, MP3, Opus and FLAC are in
-aac-tracer, mp3-tracer, opus-tracer and flac-tracer.
+This is the place for formats that do not have their own tracer. AAC, Opus and FLAC are in
+aac-tracer, opus-tracer and flac-tracer. MP3 was in mp3-tracer before, and is here now.
 
 ## Status
 
@@ -30,6 +30,7 @@ These formats work:
 | DSD | DSF and DFF files, also compressed as DST. The bits can be read as they are, or as normal samples |
 | MP1 | With one or two channels, also with the low sample rates of MPEG-2 |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
+| MP3 | With one or two channels, from 8 to 48 kHz (MPEG-1, MPEG-2 and MPEG-2.5), with constant, variable or "free" bitrates. Files play without gaps, and from any sample on |
 | Musepack | Files of version 7 and 8 (`.mpc`) |
 | WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
 | WMA Professional | Up to 7.1 channels and 24 bits, in the same files |
@@ -62,6 +63,9 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - TrueHD, MLP and lossless DTS-HD are identical, also in 16 real files. Only the first packet of a
   DTS-HD file can differ, as FFmpeg does not play it without a loss.
 - MP1 differs by less than one step of 16 bits, in 3 real files and 300 random ones.
+- MP3 differs by less than one step of 16 bits in 510 random streams, apart from the places below. In
+  the test files that come with minimp3, it gives their reference sound, except for rounding, unless
+  they are damaged on purpose or change from one channel to two.
 - Vorbis, MP2, AC-3 and DTS differ by less than one step of 16 bits, unless the sound is far too loud.
 - E-AC-3 is the same apart from rounding. FFmpeg rounds more in some parts.
 - Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones.
@@ -83,8 +87,8 @@ Damaged files give errors, and never a panic.
 
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1
-and ALAC, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes about 14
-milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
+and ALAC, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
+about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
 For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
@@ -109,6 +113,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - ADPCM in AU files, which is the one of telephones (G.721 and G.723), and in WAV files with the highest
   byte first. Microsoft ADPCM with more than two channels.
 - MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
+- The checksums and tags of MP3 files are not read.
 - LPCM of DVD-Audio, which has other packets than DVDs with video.
 - In LPCM of DVDs: the loudness that a disc can suggest for each packet, muting, and the correction for
   sound that was stored with more treble (emphasis). FFmpeg leaves them out too.
@@ -156,6 +161,10 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
 - ADPCM of the IMA in WAV files: a step is the sum of up to four parts, and each part is rounded.
   FFmpeg rounds only the sum. The packets for the Xbox have 64 samples, but FFmpeg gives 65.
+- MP3 with intensity stereo, which is rare: with the low sample rates of MPEG-2, FFmpeg and mpg123 give
+  other sound, and also differ from each other. The standard does not say what the highest band does if
+  the one below it has two channels. This decoder does what the test files of minimp3 expect.
+- MP3 with 8 kHz and both long and short blocks at once: FFmpeg does not support it.
 - LPCM of DVDs with 20 or 24 bits and more than two channels: the lower bits come after the upper ones
   of two samples of all channels. FFmpeg expects them after every four samples, which is only the same
   with one or two channels. There was no real file to confirm this.
@@ -194,9 +203,9 @@ for packet in Ac3Reader::new(&file) {
 DTS, MP1, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
-`vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`,
-`au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work
-like this:
+`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
+`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole
+files. They all work like this:
 
 ```rust
 use audio_tracer::wav::WavFile;
@@ -210,6 +219,9 @@ for frame in wav.frames() {
 
 `speakers()` has the same order as the channels of the frames. Files that also give what is stored have
 `stored_speakers()` for the order in there.
+
+`mp3::Mp3File` can also start at any sample with `frames_from`. The sound is exactly the same as without
+the jump. `mp3::Decoder` is for MP3 packets from other containers.
 
 For Dolby Atmos, `set_objects(true)` gives frames with objects. A program can place them on its own, or
 use the renderer for the speakers there are:
@@ -258,7 +270,7 @@ The decoders are new code. How the formats work was learned from these places:
 - AC-3 and E-AC-3: ATSC A/52
 - DTS: ETSI TS 102 114
 - Vorbis: the Vorbis I specification
-- MP1 and MP2: ISO/IEC 11172-3 and 13818-3
+- MP1, MP2 and MP3: ISO/IEC 11172-3 and 13818-3
 - LPCM: public descriptions of the packets of DVDs, the patent US 6112170 for the order of their bytes,
   and packets from the encoder of FFmpeg for Blu-ray discs
 - ALAC: the description and the decoder that Apple published
@@ -285,6 +297,9 @@ The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxi
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
 from the crate `oxideav-musepack`. The table of noise for TrueHD is from the crate `truehd`. The two
 tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
+
+MP3 comes from mp3-tracer, which has the same license. The values of its codes were taken from minimp3,
+which is available under CC0. The table of its last filter is the one of MP2.
 
 The numbers that only lossless DTS-HD needs are not in these crates. They were worked out from the
 sound that FFmpeg decodes: test streams were made for this, and the numbers were calculated from the

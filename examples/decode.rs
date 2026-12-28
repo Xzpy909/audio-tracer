@@ -7,8 +7,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, aiff, ape, au, caf, dsd, dts, mp1, mp2, musepack, truehd, tta, vorbis, wav, wavpack, wma,
-    DecodeError, Frame,
+    ac3, aiff, ape, au, caf, dsd, dts, mp1, mp2, mp3, musepack, truehd, tta, vorbis, wav, wavpack,
+    wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -77,6 +77,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             for packet in mp2::Mp2Reader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
+        }
+        [0xff, 0xe2 | 0xe3 | 0xf2 | 0xf3 | 0xfa | 0xfb, ..] => {
+            mp3::Mp3File::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [_, _, _, _, 0xf8, 0x72, 0x6f, 0xba | 0xbb] => {
             let mut decoder = truehd::Decoder::new();
