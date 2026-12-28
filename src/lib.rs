@@ -5,7 +5,7 @@
 //! - [`wav`] and [`pcm`] for WAV files, and samples without compression
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`alac`] for ALAC, also known as Apple Lossless
-//! - [`dts`] for DTS, also when it is packed for audio CDs
+//! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
