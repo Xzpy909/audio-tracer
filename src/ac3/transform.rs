@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 /// The number of new samples in a block.
 pub(super) const BLOCK: usize = 256;
 
+#[derive(Clone, Debug)]
 pub(super) struct Transform {
     long: Dct4,
     short: Dct4,
@@ -15,7 +16,7 @@ pub(super) struct Transform {
 
 /// The second half of the last block. It is the same again from its middle, but with the other
 /// sign or not, so only a half of it is kept.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Overlap {
     half: [f32; BLOCK / 2],
 }

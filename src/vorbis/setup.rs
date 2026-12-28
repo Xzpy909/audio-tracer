@@ -6,6 +6,7 @@ use super::floor::Floor;
 use super::residue::Residue;
 use crate::error::{DecodeError, Result};
 
+#[derive(Debug)]
 pub(super) struct Setup {
     pub books: Vec<Codebook>,
     pub floors: Vec<Floor>,
@@ -15,6 +16,7 @@ pub(super) struct Setup {
 }
 
 /// How the channels are stored.
+#[derive(Debug)]
 pub(super) struct Mapping {
     /// Channels that are stored as their size and angle.
     pub couples: Vec<(usize, usize)>,
@@ -24,6 +26,7 @@ pub(super) struct Mapping {
     pub parts: Vec<(usize, usize)>,
 }
 
+#[derive(Debug)]
 pub(super) struct Mode {
     pub long: bool,
     pub mapping: usize,

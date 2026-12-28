@@ -14,12 +14,14 @@ use lines::{Books, Weights};
 use mix::Group;
 use settings::Settings;
 
+#[derive(Clone, Debug)]
 pub(super) struct Decoder {
     frames: Frames,
     synthesis: Synthesis,
 }
 
 /// Turns frames into sound.
+#[derive(Clone, Debug)]
 struct Synthesis {
     settings: Settings,
     books: Books,
@@ -27,6 +29,7 @@ struct Synthesis {
     channels: Vec<Channel>,
 }
 
+#[derive(Clone, Debug)]
 struct Channel {
     /// The sizes of the blocks in this frame.
     sizes: Vec<usize>,

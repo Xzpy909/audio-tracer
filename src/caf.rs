@@ -6,7 +6,7 @@
 //! ```no_run
 //! let file = std::fs::read("moonforge.caf")?;
 //! let caf = audio_tracer::caf::CafFile::new(&file)?;
-//! for frame in caf.frames()? {
+//! for frame in caf.frames() {
 //!     let frame = frame?;
 //!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
@@ -25,6 +25,8 @@ use crate::pcm::{self, Encoding, Format};
 #[derive(Clone, Debug)]
 pub struct CafFile<'a> {
     description: Description,
+    /// In the order in which the channels are stored.
+    stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
     settings: &'a [u8],
     table: Option<Table<'a>>,
@@ -84,11 +86,13 @@ impl<'a> CafFile<'a> {
             }
         }
         let description = description.ok_or(NO_FORMAT)?;
+        let stored = speakers
+            .filter(|speakers| speakers.len() == description.channels)
+            .unwrap_or_else(|| Speaker::usual(description.channels));
         Ok(CafFile {
             description,
-            speakers: speakers
-                .filter(|speakers| speakers.len() == description.channels)
-                .unwrap_or_else(|| Speaker::usual(description.channels)),
+            speakers: Speaker::sorted(&stored),
+            stored,
             settings,
             table,
             data: data.ok_or(DecodeError::Invalid("a CAF file has no sound"))?,
@@ -100,9 +104,14 @@ impl<'a> CafFile<'a> {
         self.description.sample_rate
     }
 
-    /// The speakers in the order in which the channels are stored.
+    /// The speakers in the order in which the frames have them.
     pub fn speakers(&self) -> &[Speaker] {
         &self.speakers
+    }
+
+    /// The speakers in the order in which the packets have their channels.
+    pub fn stored_speakers(&self) -> &[Speaker] {
+        &self.stored
     }
 
     /// Four letters for the format of the sound, such as `lpcm`, `alac` or `aac `.
@@ -150,15 +159,25 @@ impl<'a> CafFile<'a> {
         })
     }
 
-    /// Decodes all packets. This gives an error if the format is one of those that it can not decode.
-    pub fn frames(&self) -> Result<impl Iterator<Item = Result<Frame>> + use<'a>> {
-        let mut decoder = self.decoder()?;
+    /// Decodes all packets. After a damaged one, it goes on with the next.
+    ///
+    /// If the format is one of those that it can not decode, there is only an error.
+    pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
+        let (decoder, error) = match self.decoder() {
+            Ok(decoder) => (Some(decoder), None),
+            Err(error) => (None, Some(Err(error))),
+        };
+        let frames = decoder.map(|decoder| self.frames_with(decoder));
+        error.into_iter().chain(frames.into_iter().flatten())
+    }
+
+    fn frames_with(&self, mut decoder: Decoder) -> impl Iterator<Item = Result<Frame>> + use<'a> {
         let start = self.table.map_or(0, |table| table.start);
         let end = self.table.map_or(u64::MAX, |table| start.saturating_add(table.length));
         let mut position = 0;
-        Ok(self.packets().map(move |packet| {
+        self.packets().map(move |packet| {
             let mut frame = match &mut decoder {
-                Decoder::Pcm(decoder) => decoder.decode(packet?),
+                Decoder::Pcm(decoder) => decoder.decode(packet?)?,
                 Decoder::Alac(decoder) => decoder.decode(packet?)?,
                 Decoder::Adpcm(decoder) => decoder.decode(packet?)?,
             };
@@ -167,7 +186,7 @@ impl<'a> CafFile<'a> {
             position += frame.len() as u64;
             frame.trim(first.unwrap_or(usize::MAX), last.unwrap_or(usize::MAX));
             Ok(frame)
-        }))
+        })
     }
 
     fn decoder(&self) -> Result<Decoder> {
@@ -182,21 +201,21 @@ impl<'a> CafFile<'a> {
             b"ima4" => return self.adpcm_decoder(adpcm::Format::Apple),
             // These have the numbers of WAV files.
             b"ms\0\x02" => {
-                let format = adpcm::Format::Microsoft { block: bytes, more_factors: Vec::new() };
+                let format = adpcm::Format::microsoft(bytes, Vec::new());
                 return self.adpcm_decoder(format);
             }
-            b"ms\0\x11" => return self.adpcm_decoder(adpcm::Format::Ima { block: bytes, bits: 4 }),
+            b"ms\0\x11" => return self.adpcm_decoder(adpcm::Format::ima(bytes, 4)),
             _ => return Err(DecodeError::Unsupported("this kind of sound in a CAF file")),
         };
         if samples != 1 || bytes == 0 || !bytes.is_multiple_of(channels) {
             return Err(NOT_POSSIBLE);
         }
         let format = Format { encoding, bytes: bytes / channels, big_endian };
-        pcm::Decoder::new(format, sample_rate, &self.speakers).map(Decoder::Pcm)
+        pcm::Decoder::new(format, sample_rate, &self.stored).map(Decoder::Pcm)
     }
 
     fn adpcm_decoder(&self, format: adpcm::Format) -> Result<Decoder> {
-        let decoder = adpcm::Decoder::new(format, self.description.sample_rate, &self.speakers)?;
+        let decoder = adpcm::Decoder::new(format, self.description.sample_rate, &self.stored)?;
         if decoder.block() != self.description.bytes {
             return Err(NOT_POSSIBLE);
         }

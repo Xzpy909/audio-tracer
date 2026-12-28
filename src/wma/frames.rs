@@ -17,6 +17,7 @@ pub(crate) trait DecodeFrame {
     fn forget(&mut self);
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct Frames {
     /// The start of a frame that is not complete.
     joined: Joined,

@@ -7,7 +7,7 @@
 //! let file = std::fs::read("moonforge.ogg")?;
 //! let ogg = audio_tracer::vorbis::OggFile::new(&file)?;
 //! println!("{} Hz, {:?}", ogg.sample_rate(), ogg.tags().get("TITLE"));
-//! for frame in ogg {
+//! for frame in ogg.frames() {
 //!     let samples = frame?.to_interleaved();
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -31,9 +31,12 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 /// Decodes the packets of a stream, one after the other.
+#[derive(Clone, Debug)]
 pub struct Decoder {
     head: Head,
     setup: Arc<Setup>,
+    /// In the order in which the channels are stored.
+    stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
     /// The transforms and the rising half of the windows, for short and long blocks.
     transforms: [Dct4; 2],
@@ -89,10 +92,12 @@ impl Decoder {
             let angle = |i| ((i as f64 + 0.5) / half as f64 * PI / 2.0).sin();
             (0..half).map(|i| (PI / 2.0 * angle(i).powi(2)).sin() as f32).collect()
         };
+        let stored = speakers(head.channels);
         Ok(Decoder {
             head,
             setup: Arc::new(setup),
-            speakers: speakers(head.channels),
+            speakers: Speaker::sorted(&stored),
+            stored,
             transforms: head.blocks.map(|block| Dct4::new(block / 2)),
             slopes: head.blocks.map(slope),
             overlaps: vec![Vec::new(); head.channels],
@@ -131,10 +136,8 @@ impl Decoder {
     }
 
     /// The speakers in the order in which the frames have them.
-    pub fn speakers(&self) -> Vec<Speaker> {
-        let mut speakers = self.speakers.clone();
-        speakers.sort();
-        speakers
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
     }
 
     /// Forgets the last packet. Use this before a packet from another place of the stream.
@@ -223,7 +226,7 @@ impl Decoder {
             overlap.clear();
             overlap.extend(low.iter().rev().chain(low).map(|sample| -sample));
         }
-        Ok(Frame::new(self.head.sample_rate, &self.speakers, channels))
+        Ok(Frame::new(self.head.sample_rate, &self.stored, channels))
     }
 }
 

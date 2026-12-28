@@ -4,10 +4,10 @@
 //! use audio_tracer::pcm::{Decoder, Encoding, Format};
 //! use audio_tracer::Speaker;
 //!
-//! let format = Format { encoding: Encoding::Signed, bytes: 2, big_endian: false };
+//! let format = Format::new(Encoding::Signed, 2, false);
 //! let speakers = [Speaker::FrontLeft, Speaker::FrontRight];
-//! let decoder = Decoder::new(format, 48000, &speakers)?;
-//! let frame = decoder.decode(&[0x00, 0x40, 0x00, 0x80]);
+//! let mut decoder = Decoder::new(format, 48000, &speakers)?;
+//! let frame = decoder.decode(&[0x00, 0x40, 0x00, 0x80])?;
 //! assert_eq!(frame.channels(), [[0.5], [-1.0]]);
 //! # Ok::<(), audio_tracer::DecodeError>(())
 //! ```
@@ -30,22 +30,26 @@ pub enum Encoding {
     MuLaw,
     /// G.711 A-law, the telephones of other countries.
     ALaw,
-    /// Compressed to a few bits. [`PcmFile::frames`] and [`adpcm`] decode this, but not
-    /// [`Decoder`].
-    Adpcm,
 }
 
 /// How samples are stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Format {
     /// What the bits mean.
     pub encoding: Encoding,
-    /// The size of a sample: 1 to 8 for whole numbers, 4 or 8 for [`Encoding::Float`], 1 for µ-law
-    /// and A-law, and 2 for [`Encoding::Adpcm`], which has 16 bits once it is decoded. If a sample
-    /// has fewer bits than its bytes, they are at the top.
+    /// The size of a sample: 1 to 8 for whole numbers, 4 or 8 for [`Encoding::Float`], and 1 for
+    /// µ-law and A-law. If a sample has fewer bits than its bytes, they are at the top.
     pub bytes: usize,
     /// Whether the most significant byte comes first.
     pub big_endian: bool,
+}
+
+impl Format {
+    /// Describes samples of this many bytes.
+    pub fn new(encoding: Encoding, bytes: usize, big_endian: bool) -> Self {
+        Format { encoding, bytes, big_endian }
+    }
 }
 
 /// Turns stored samples into sound.
@@ -53,6 +57,8 @@ pub struct Format {
 pub struct Decoder {
     format: Format,
     sample_rate: u32,
+    /// In the order in which the channels are stored.
+    stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
 }
 
@@ -63,9 +69,6 @@ impl Decoder {
             Encoding::Signed | Encoding::Unsigned => (1..=8).contains(&format.bytes),
             Encoding::Float => matches!(format.bytes, 4 | 8),
             Encoding::MuLaw | Encoding::ALaw => format.bytes == 1,
-            Encoding::Adpcm => {
-                return Err(DecodeError::Unsupported("ADPCM in the decoder for uncompressed sound"))
-            }
         };
         if !good {
             return Err(DecodeError::Unsupported("samples of this size"));
@@ -73,7 +76,22 @@ impl Decoder {
         if speakers.is_empty() {
             return Err(DecodeError::Invalid("there are no channels"));
         }
-        Ok(Decoder { format, sample_rate, speakers: speakers.to_vec() })
+        Ok(Decoder {
+            format,
+            sample_rate,
+            stored: speakers.to_vec(),
+            speakers: Speaker::sorted(speakers),
+        })
+    }
+
+    /// Samples per second.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
     }
 
     /// The size of one sample of all channels.
@@ -82,14 +100,14 @@ impl Decoder {
     }
 
     /// Decodes any number of samples. If the last one is cut off, it is left out.
-    pub fn decode(&self, data: &[u8]) -> Frame {
+    pub fn decode(&mut self, data: &[u8]) -> Result<Frame> {
         let size = self.format.bytes;
         let channel = |i: usize| -> Vec<f32> {
             let blocks = data.chunks_exact(self.block());
             blocks.map(|block| self.sample(&block[i * size..][..size])).collect()
         };
-        let channels = (0..self.speakers.len()).map(channel).collect();
-        Frame::new(self.sample_rate, &self.speakers, channels)
+        let channels = (0..self.stored.len()).map(channel).collect();
+        Ok(Frame::new(self.sample_rate, &self.stored, channels))
     }
 
     #[inline]
@@ -112,7 +130,6 @@ impl Decoder {
             Encoding::Float => finite(f64::from_bits(bits) as f32),
             Encoding::MuLaw => f32::from(mu_law(stored[0])) / 32768.0,
             Encoding::ALaw => f32::from(a_law(stored[0])) / 32768.0,
-            Encoding::Adpcm => unreachable!("there is no such decoder"),
         }
     }
 }
@@ -121,47 +138,68 @@ impl Decoder {
 /// it.
 #[derive(Clone, Debug)]
 pub struct PcmFile<'a> {
-    pub(crate) format: Format,
-    pub(crate) sample_rate: u32,
-    pub(crate) speakers: Vec<Speaker>,
-    pub(crate) data: &'a [u8],
-    /// The decoder for [`Encoding::Adpcm`], and the samples in each channel.
-    pub(crate) adpcm: Option<(adpcm::Decoder, usize)>,
+    decoder: AnyDecoder,
+    /// The samples in each channel.
+    length: u64,
+    data: &'a [u8],
 }
 
 /// The uncompressed samples in a frame.
 const FRAME: usize = 4096;
 
 impl<'a> PcmFile<'a> {
+    /// Makes a file with uncompressed samples.
+    pub(crate) fn new(
+        format: Format,
+        sample_rate: u32,
+        speakers: &[Speaker],
+        data: &'a [u8],
+    ) -> Result<Self> {
+        let decoder = Decoder::new(format, sample_rate, speakers)?;
+        let length = (data.len() / decoder.block()) as u64;
+        Ok(PcmFile { decoder: AnyDecoder::Pcm(decoder), length, data })
+    }
+
     /// Makes a file with ADPCM. The length is what the file says about its samples.
     pub(crate) fn with_adpcm(decoder: adpcm::Decoder, data: &'a [u8], length: Option<u64>) -> Self {
         let total = decoder.total_samples(data.len());
         // Only the last packet can have too many samples. Other lengths are wrong.
         let length = length
-            .and_then(|length| usize::try_from(length).ok())
-            .filter(|&length| length <= total && total - length < decoder.samples());
-        PcmFile {
-            format: Format { encoding: Encoding::Adpcm, bytes: 2, big_endian: false },
-            sample_rate: decoder.sample_rate(),
-            speakers: decoder.speakers().to_vec(),
-            data,
-            adpcm: Some((decoder, length.unwrap_or(total))),
-        }
+            .filter(|&length| length <= total && total - length < decoder.samples() as u64)
+            .unwrap_or(total);
+        PcmFile { decoder: AnyDecoder::Adpcm(decoder), length, data }
     }
 
-    /// How the samples are stored.
-    pub fn format(&self) -> Format {
-        self.format
+    /// How the samples are stored, if they are uncompressed.
+    pub fn format(&self) -> Option<Format> {
+        match &self.decoder {
+            AnyDecoder::Pcm(decoder) => Some(decoder.format),
+            AnyDecoder::Adpcm(_) => None,
+        }
     }
 
     /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
+        match &self.decoder {
+            AnyDecoder::Pcm(decoder) => decoder.sample_rate(),
+            AnyDecoder::Adpcm(decoder) => decoder.sample_rate(),
+        }
     }
 
-    /// The speakers in the order in which the channels are stored.
+    /// The speakers in the order in which the frames have them.
     pub fn speakers(&self) -> &[Speaker] {
-        &self.speakers
+        match &self.decoder {
+            AnyDecoder::Pcm(decoder) => decoder.speakers(),
+            AnyDecoder::Adpcm(decoder) => decoder.speakers(),
+        }
+    }
+
+    /// The speakers in the order in which the [`data`](Self::data) has their channels.
+    pub fn stored_speakers(&self) -> &[Speaker] {
+        match &self.decoder {
+            AnyDecoder::Pcm(decoder) => &decoder.stored,
+            AnyDecoder::Adpcm(decoder) => decoder.stored_speakers(),
+        }
     }
 
     /// The stored samples.
@@ -170,40 +208,46 @@ impl<'a> PcmFile<'a> {
     }
 
     /// The number of samples in each channel.
-    pub fn len(&self) -> usize {
-        match self.adpcm {
-            Some((_, length)) => length,
-            None => self.data.len() / (self.format.bytes * self.speakers.len()),
-        }
+    pub fn len(&self) -> u64 {
+        self.length
     }
 
     /// Whether there are no samples.
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.length == 0
     }
 
-    /// Decodes all samples.
-    pub fn frames(&self) -> Result<impl Iterator<Item = Result<Frame>> + use<'a>> {
-        let mut decoder = match &self.adpcm {
-            Some((decoder, _)) => AnyDecoder::Adpcm(decoder.clone()),
-            None => AnyDecoder::Pcm(self.decoder()?),
-        };
+    /// Decodes all samples. After a damaged packet, it goes on with the next.
+    pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
+        let mut decoder = self.decoder.clone();
         let (block, samples) = match &decoder {
-            AnyDecoder::Adpcm(decoder) => (decoder.block(), decoder.samples()),
             AnyDecoder::Pcm(decoder) => (decoder.block().saturating_mul(FRAME), FRAME),
+            AnyDecoder::Adpcm(decoder) => (decoder.block(), decoder.samples()),
         };
-        let length = self.len();
-        let packets = self.data.chunks(block).take(length.div_ceil(samples)).enumerate();
-        Ok(packets.map(move |(i, packet)| {
-            let mut frame = decoder.decode(packet)?;
-            frame.trim(0, length - i * samples);
-            Ok(frame)
-        }))
+        let mut left = self.length;
+        self.data.chunks(block).map_while(move |packet| {
+            if left == 0 {
+                return None;
+            }
+            let length = left.min(samples as u64);
+            left -= length;
+            let frame = match &mut decoder {
+                AnyDecoder::Pcm(decoder) => decoder.decode(packet),
+                AnyDecoder::Adpcm(decoder) => decoder.decode(packet),
+            };
+            Some(frame.map(|mut frame| {
+                frame.trim(0, length as usize);
+                frame
+            }))
+        })
     }
 
     /// Makes a decoder for the [`data`](Self::data), if it is uncompressed.
-    pub fn decoder(&self) -> Result<Decoder> {
-        Decoder::new(self.format, self.sample_rate, &self.speakers)
+    pub fn decoder(&self) -> Option<Decoder> {
+        match &self.decoder {
+            AnyDecoder::Pcm(decoder) => Some(decoder.clone()),
+            AnyDecoder::Adpcm(_) => None,
+        }
     }
 
     /// Makes a decoder for the packets in the [`data`](Self::data), if it is ADPCM.
@@ -211,23 +255,18 @@ impl<'a> PcmFile<'a> {
     /// The packets follow each other without a gap. [`block`](adpcm::Decoder::block) and
     /// [`samples`](adpcm::Decoder::samples) tell where each one is.
     pub fn adpcm_decoder(&self) -> Option<adpcm::Decoder> {
-        self.adpcm.as_ref().map(|(decoder, _)| decoder.clone())
+        match &self.decoder {
+            AnyDecoder::Pcm(_) => None,
+            AnyDecoder::Adpcm(decoder) => Some(decoder.clone()),
+        }
     }
 }
 
 /// A decoder for what files can hold.
+#[derive(Clone, Debug)]
 enum AnyDecoder {
     Pcm(Decoder),
     Adpcm(adpcm::Decoder),
-}
-
-impl AnyDecoder {
-    fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
-        match self {
-            AnyDecoder::Pcm(decoder) => Ok(decoder.decode(packet)),
-            AnyDecoder::Adpcm(decoder) => decoder.decode(packet),
-        }
-    }
 }
 
 /// Damaged files can have values that are not numbers.
@@ -268,9 +307,9 @@ mod tests {
     use super::*;
 
     fn decode(encoding: Encoding, bytes: usize, big_endian: bool, data: &[u8]) -> Vec<f32> {
-        let format = Format { encoding, bytes, big_endian };
-        let decoder = Decoder::new(format, 8000, &[Speaker::FrontCenter]).unwrap();
-        decoder.decode(data).channels()[0].clone()
+        let format = Format::new(encoding, bytes, big_endian);
+        let mut decoder = Decoder::new(format, 8000, &[Speaker::FrontCenter]).unwrap();
+        decoder.decode(data).unwrap().channels()[0].clone()
     }
 
     #[test]
@@ -295,7 +334,7 @@ mod tests {
     fn sizes_that_do_not_exist() {
         for (encoding, bytes) in [(Encoding::Signed, 0), (Encoding::Float, 2), (Encoding::ALaw, 2)]
         {
-            let format = Format { encoding, bytes, big_endian: false };
+            let format = Format::new(encoding, bytes, false);
             assert!(Decoder::new(format, 8000, &[Speaker::FrontCenter]).is_err());
         }
     }

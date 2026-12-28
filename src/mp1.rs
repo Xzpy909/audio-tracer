@@ -20,6 +20,7 @@ use crate::frame::Frame;
 use crate::mp2::{Layer, LayerDecoder, LayerReader};
 
 /// Decodes the packets of a stream, one after the other.
+#[derive(Clone, Debug)]
 pub struct Decoder(LayerDecoder);
 
 impl Default for Decoder {

@@ -6,6 +6,7 @@ use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 
 /// The settings for this.
+#[derive(Clone, Debug)]
 pub(crate) struct Layout {
     /// Whether frames start with their size.
     pub has_sizes: bool,

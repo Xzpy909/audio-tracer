@@ -4,6 +4,7 @@ use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 
 /// The codes of a table that is part of a format.
+#[derive(Clone, Debug)]
 pub(crate) struct Codes<T> {
     /// For all numbers of `FAST` bits: the code they start with, as its length and its value. The
     /// length is 0 if the code is longer.

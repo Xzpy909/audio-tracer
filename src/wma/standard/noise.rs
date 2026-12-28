@@ -1,7 +1,7 @@
 //! The noise of WMA Standard, which is in the place of parts that were left out.
 
 /// Makes the same noise as the decoder of Windows.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Noise {
     state: u32,
     last: i32,

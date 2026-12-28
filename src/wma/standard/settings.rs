@@ -6,6 +6,7 @@ use crate::error::{DecodeError, Result};
 use std::ops::Range;
 
 /// What is the same in the whole stream.
+#[derive(Clone, Debug)]
 pub(crate) struct Settings {
     pub is_version_1: bool,
     /// Whether the curve of a block has a step for each band. If not, it is a filter.
@@ -28,6 +29,7 @@ pub(crate) struct Settings {
 }
 
 /// Blocks of one size.
+#[derive(Clone, Debug)]
 pub(crate) struct Size {
     /// The lines that can have a value.
     pub coded: Range<usize>,
@@ -117,7 +119,8 @@ impl Settings {
             return Err(DecodeError::Unsupported("these settings of WMA Standard"));
         }
         let has_reservoir = flags & 2 != 0;
-        let bit_rate = format.bytes_per_second as usize * 8;
+        // Damaged files can have numbers that need more than 32 bits.
+        let bit_rate = u64::from(format.bytes_per_second) * 8;
         let frame = match rate {
             ..=16000 => 512,
             16001..=22050 => 1024,
@@ -137,7 +140,8 @@ impl Settings {
         let noise = noise_start(is_version_1, rate, bits, joint_bits);
         let sizes =
             (0..=count.ilog2()).map(|i| Size::new(is_version_1, rate, frame, frame >> i, noise));
-        let frame_bytes = (frame * bit_rate / (rate * channels)).div_ceil(8).max(1);
+        let frame_bits = frame as u64 * bit_rate / (rate * channels) as u64;
+        let frame_bytes = frame_bits.div_ceil(8).max(1);
         Ok(Settings {
             is_version_1,
             has_scales: flags & 1 != 0,

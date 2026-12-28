@@ -8,6 +8,7 @@ use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 
 /// Decodes the packets of a stream, one after the other.
+#[derive(Clone, Debug)]
 pub(crate) struct LayerDecoder {
     layer: Layer,
     filter: Filter,

@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 /// A packet of an Ogg file.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OggPacket<'a> {
     /// The content.
     pub data: Cow<'a, [u8]>,

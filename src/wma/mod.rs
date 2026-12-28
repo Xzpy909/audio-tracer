@@ -70,13 +70,17 @@ impl<'a> Format<'a> {
 }
 
 /// Decodes the packets of WMA.
+#[derive(Clone, Debug)]
 pub struct Decoder {
     kind: Kind,
     block: usize,
     sample_rate: u32,
+    /// In the order in which the channels are stored.
+    stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
 }
 
+#[derive(Clone, Debug)]
 enum Kind {
     Standard(Box<standard::Decoder>),
     Pro(Box<pro::Decoder>),
@@ -92,34 +96,33 @@ impl Decoder {
     /// `.avi`.
     pub fn new(format: &[u8]) -> Result<Self> {
         let format = Format::read(format)?;
-        let mut speakers = Speaker::usual(format.channels);
+        let mut stored = Speaker::usual(format.channels);
         let kind = match format.code {
             0x160 | 0x161 => Kind::Standard(Box::new(standard::Decoder::new(&format)?)),
             0x162 => {
-                speakers = Speaker::named(format.extra(2, 4)?, format.channels);
+                stored = Speaker::named(format.extra(2, 4)?, format.channels);
                 Kind::Pro(Box::new(pro::Decoder::new(&format)?))
             }
             0x163 => {
-                speakers = Speaker::named(format.extra(2, 4)?, format.channels);
+                stored = Speaker::named(format.extra(2, 4)?, format.channels);
                 Kind::Lossless(Box::new(lossless::Decoder::new(&format)?))
             }
             0x00a | 0x00b => return Err(DecodeError::Unsupported("WMA Voice")),
             _ => return Err(DecodeError::Unsupported("a sound that is not WMA")),
         };
         let Format { block, sample_rate, .. } = format;
-        Ok(Decoder { kind, block, sample_rate, speakers })
+        let speakers = Speaker::sorted(&stored);
+        Ok(Decoder { kind, block, sample_rate, stored, speakers })
     }
 
-    /// The samples per second.
+    /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
-    /// The speakers, in the order that the frames have them.
-    pub fn speakers(&self) -> Vec<Speaker> {
-        let mut speakers = self.speakers.clone();
-        speakers.sort();
-        speakers
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
     }
 
     /// How many samples at the start of a stream are not part of the sound. [`WmaFile`] leaves them
@@ -169,7 +172,7 @@ impl Decoder {
     }
 
     fn frames(&self, sound: Sound) -> Vec<Result<Frame>> {
-        let frame = |channels| Frame::new(self.sample_rate, &self.speakers, channels);
+        let frame = |channels| Frame::new(self.sample_rate, &self.stored, channels);
         sound.into_iter().map(|channels| channels.map(frame)).collect()
     }
 }
@@ -191,16 +194,16 @@ impl<'a> WmaFile<'a> {
         };
         let file = AsfFile::new(file, is_wma)?;
         let decoder = Decoder::new(file.format)?;
-        let (sample_rate, speakers) = (decoder.sample_rate(), decoder.speakers());
+        let (sample_rate, speakers) = (decoder.sample_rate(), decoder.speakers().to_vec());
         Ok(WmaFile { file, sample_rate, speakers })
     }
 
-    /// The samples per second.
+    /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
-    /// The speakers, in the order that the frames have them.
+    /// The speakers in the order in which the frames have them.
     pub fn speakers(&self) -> &[Speaker] {
         &self.speakers
     }

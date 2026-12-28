@@ -8,7 +8,7 @@
 //! use audio_tracer::adpcm::{Decoder, Format};
 //! use audio_tracer::Speaker;
 //!
-//! let format = Format::Ima { block: 8, bits: 4 };
+//! let format = Format::ima(8, 4);
 //! let mut decoder = Decoder::new(format, 22050, &[Speaker::FrontCenter])?;
 //! let frame = decoder.decode(&[0x00, 0x40, 0, 0, 0, 0, 0, 0])?;
 //! assert_eq!((frame.len(), decoder.samples()), (9, 9));
@@ -24,6 +24,7 @@ use crate::frame::{Frame, Speaker};
 #[non_exhaustive]
 pub enum Format {
     /// The one of Microsoft, with one or two channels. WAV files have the number 2 for it.
+    #[non_exhaustive]
     Microsoft {
         /// The bytes of a packet.
         block: usize,
@@ -31,6 +32,7 @@ pub enum Format {
         more_factors: Vec<[i16; 2]>,
     },
     /// The one of the IMA as in WAV files, also known as DVI. They have the number 0x11 for it.
+    #[non_exhaustive]
     Ima {
         /// The bytes of a packet.
         block: usize,
@@ -43,6 +45,19 @@ pub enum Format {
     Apple,
 }
 
+impl Format {
+    /// [`Format::Microsoft`] with packets of this many bytes. `more_factors` are the pairs after the
+    /// seven usual ones. Nearly all files have none.
+    pub fn microsoft(block: usize, more_factors: Vec<[i16; 2]>) -> Self {
+        Format::Microsoft { block, more_factors }
+    }
+
+    /// [`Format::Ima`] with packets of this many bytes, and 3 or 4 bits for a sample.
+    pub fn ima(block: usize, bits: u32) -> Self {
+        Format::Ima { block, bits }
+    }
+}
+
 const CUT_OFF: DecodeError = DecodeError::Invalid("an ADPCM packet is cut off");
 const DAMAGED: DecodeError = DecodeError::Invalid("an ADPCM packet is damaged");
 
@@ -51,6 +66,8 @@ const DAMAGED: DecodeError = DecodeError::Invalid("an ADPCM packet is damaged");
 pub struct Decoder {
     format: Format,
     sample_rate: u32,
+    /// In the order in which the channels are stored.
+    stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
     /// Only [`Format::Apple`] needs what was before a packet.
     states: Vec<Ima>,
@@ -70,19 +87,31 @@ impl Decoder {
             _ => {}
         }
         let states = vec![Ima::default(); speakers.len()];
-        let decoder = Decoder { format, sample_rate, speakers: speakers.to_vec(), states };
+        let decoder = Decoder {
+            format,
+            sample_rate,
+            stored: speakers.to_vec(),
+            speakers: Speaker::sorted(speakers),
+            states,
+        };
         if decoder.samples() == 0 {
             return Err(DecodeError::Invalid("the packets of ADPCM are too small"));
         }
         Ok(decoder)
     }
 
-    pub(crate) fn sample_rate(&self) -> u32 {
+    /// Samples per second.
+    pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
-    pub(crate) fn speakers(&self) -> &[Speaker] {
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
         &self.speakers
+    }
+
+    pub(crate) fn stored_speakers(&self) -> &[Speaker] {
+        &self.stored
     }
 
     /// The bytes of a packet. The last one of a file can have less.
@@ -117,9 +146,14 @@ impl Decoder {
     }
 
     /// The samples of many packets that follow each other.
-    pub(crate) fn total_samples(&self, size: usize) -> usize {
-        let whole = (size / self.block()).saturating_mul(self.samples());
-        whole.saturating_add(self.samples_in(size % self.block()))
+    pub(crate) fn total_samples(&self, size: usize) -> u64 {
+        let whole = (size / self.block()) as u64 * self.samples() as u64;
+        whole + self.samples_in(size % self.block()) as u64
+    }
+
+    /// Forgets the last packet. Use this before a packet from another place of the stream.
+    pub fn reset(&mut self) {
+        self.states.fill(Ima::default());
     }
 
     /// Decodes a packet.
@@ -143,7 +177,7 @@ impl Decoder {
                 parts.map(|(state, part)| state.decode_apple(part)).collect::<Result<_>>()?
             }
         };
-        Ok(Frame::from_whole(self.sample_rate, &self.speakers, &channels, 16))
+        Ok(Frame::from_whole(self.sample_rate, &self.stored, &channels, 16))
     }
 }
 

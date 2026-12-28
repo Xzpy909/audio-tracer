@@ -43,6 +43,7 @@ use crate::frame::{Frame, Speaker};
 use std::borrow::Cow;
 
 /// Decodes the packets of a stream, one after the other.
+#[derive(Clone, Debug)]
 pub struct Decoder {
     normal: Core<FloatFilter>,
     /// The same for lossless streams, if this is one.
@@ -147,6 +148,7 @@ impl From<lossless::Output> for Frame {
 }
 
 /// Decodes the normal frames.
+#[derive(Clone, Debug)]
 struct Core<F: Filter> {
     filter: F,
     channels: Vec<(Last<F::Sample>, F::History)>,

@@ -3,7 +3,7 @@
 //! ```no_run
 //! let file = std::fs::read("moonforge.wav")?;
 //! let wav = audio_tracer::wav::WavFile::new(&file)?;
-//! for frame in wav.frames()? {
+//! for frame in wav.frames() {
 //!     let frame = frame?;
 //!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
@@ -82,7 +82,7 @@ impl<'a> WavFile<'a> {
         let data = data.ok_or(DecodeError::Invalid("a WAV file has no sound"))?;
         Ok(WavFile(match wav.ok_or(NO_FORMAT)? {
             Sound::Pcm { format, sample_rate, speakers } => {
-                PcmFile { format, sample_rate, speakers, data, adpcm: None }
+                PcmFile::new(format, sample_rate, &speakers, data)?
             }
             Sound::Adpcm(decoder) => PcmFile::with_adpcm(decoder, data, length),
         }))

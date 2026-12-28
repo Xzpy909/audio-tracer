@@ -4,7 +4,7 @@ use crate::bits::BitReader;
 use crate::error::Result;
 
 /// The bits of a frame from different packets.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Joined {
     data: Vec<u8>,
     /// How many bits of the last byte are used, from 1 to 8. It is 0 if there is nothing.

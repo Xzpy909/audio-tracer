@@ -34,6 +34,7 @@ use stream::Stream;
 ///
 /// Both formats can be used, also in the same stream. Streams with Dolby Atmos give the 5.1 or 7.1
 /// channels that every decoder can play, without the objects.
+#[derive(Clone, Debug)]
 pub struct Decoder {
     main: Stream,
     /// For more than six channels.

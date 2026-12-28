@@ -5,12 +5,14 @@ use super::codebook::Codebook;
 use crate::error::{DecodeError, Result};
 use std::f32::consts::{LN_10, PI};
 
+#[derive(Debug)]
 pub(super) enum Floor {
     Curve(Curve),
     Lines(Lines),
 }
 
 /// Floor 0, which only very old encoders used.
+#[derive(Debug)]
 pub(super) struct Curve {
     order: usize,
     amplitude_bits: u32,
@@ -21,6 +23,7 @@ pub(super) struct Curve {
 }
 
 /// Floor 1, made of straight lines.
+#[derive(Debug)]
 pub(super) struct Lines {
     /// The class of each partition.
     partitions: Vec<usize>,
@@ -35,6 +38,7 @@ pub(super) struct Lines {
     neighbors: Vec<(usize, usize)>,
 }
 
+#[derive(Debug)]
 struct Class {
     dimensions: usize,
     subclass_bits: u32,

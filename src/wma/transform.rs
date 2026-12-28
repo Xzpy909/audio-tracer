@@ -5,6 +5,7 @@ use crate::dct::Dct4;
 use std::f32::consts::PI;
 
 /// Does the transform (an inverse MDCT with a sine window) for blocks of some sizes.
+#[derive(Clone, Debug)]
 pub(crate) struct Transform {
     /// From the largest size to the smallest one, each half of the one before. They come with a
     /// window, which rises over the size.
@@ -13,7 +14,7 @@ pub(crate) struct Transform {
 }
 
 /// The sum of the blocks of one channel.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Overlap {
     /// The samples of this frame and what is already there of the next one.
     sum: Vec<f32>,
