@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, lpcm, mp1, mp2, musepack, ogg, truehd, tta,
-    vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, lpcm, mp1, mp2, mp3, musepack, ogg, truehd,
+    tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -52,6 +52,10 @@ fn decode_mp1(file: &[u8]) -> Results {
 fn decode_mp2(file: &[u8]) -> Results {
     let mut decoder = mp2::Decoder::new();
     mp2::Mp2Reader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+fn decode_mp3(file: &[u8]) -> Results {
+    mp3::Mp3File::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_truehd(file: &[u8]) -> Results {
@@ -167,7 +171,7 @@ fn decode_wma(file: &[u8]) -> Results {
 }
 
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 74] = [
+const FILES: [(Decode, &[u8]); 79] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -242,6 +246,11 @@ const FILES: [(Decode, &[u8]); 74] = [
     (|file| render(ac3_objects(file), &ROOM), data!("objects-5.1.eac3")),
     (|file| render(ac3_objects(file), &ROOM), data!("objects-7.1.eac3")),
     (|file| render(truehd_objects(file), &ROOM), data!("objects.thd")),
+    (decode_mp3, data!("random-stereo.mp3")),
+    (decode_mp3, data!("random-mono.mp3")),
+    (decode_mp3, data!("stereo_44100.mp3")),
+    (decode_mp3, data!("joint_48000.mp3")),
+    (decode_mp3, data!("mono_8000.mp3")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -320,6 +329,12 @@ fn mp1() {
 fn mp2() {
     check(decode_mp2(data!("random-stereo.mp2")), data!("random-stereo.mp2.f32"), 1e-5);
     check(decode_mp2(data!("random-mono.mp2")), data!("random-mono.mp2.f32"), 1e-5);
+}
+
+#[test]
+fn mp3() {
+    check(decode_mp3(data!("random-stereo.mp3")), data!("random-stereo.mp3.f32"), 1e-5);
+    check(decode_mp3(data!("random-mono.mp3")), data!("random-mono.mp3.f32"), 1e-5);
 }
 
 #[test]
@@ -979,6 +994,7 @@ fn files_name_the_speakers_in_the_order_of_their_frames() {
     let ape = ape::ApeFile::new(data!("random-5.1.ape")).unwrap();
     let tta = tta::TtaFile::new(data!("random-7.1.tta")).unwrap();
     let mpc = musepack::MpcFile::new(data!("random-7.mpc")).unwrap();
+    let mp3 = mp3::Mp3File::new(data!("random-stereo.mp3")).unwrap();
     let dsd = dsd::DsdFile::new(data!("random-dst.dff")).unwrap();
     let wma = wma::WmaFile::new(data!("random-5.1-pro.wma")).unwrap();
     let ogg = vorbis::OggFile::new(data!("stereo.ogg")).unwrap();
@@ -989,6 +1005,7 @@ fn files_name_the_speakers_in_the_order_of_their_frames() {
         (ape.speakers(), ape.sample_rate(), first(ape.frames().next())),
         (tta.speakers(), tta.sample_rate(), first(tta.frames().next())),
         (mpc.speakers(), mpc.sample_rate(), first(mpc.frames().next())),
+        (mp3.speakers(), mp3.sample_rate(), first(mp3.frames().next())),
         (dsd.speakers(), dsd.sample_rate(), first(dsd.frames().next())),
         (wma.speakers(), wma.sample_rate(), first(wma.frames().next())),
         (ogg.speakers(), ogg.sample_rate(), first(ogg.frames().next())),
@@ -1055,6 +1072,8 @@ fn all_decoders_can_be_copied_shown_and_sent() {
     check::<lpcm::DvdDecoder>();
     check::<mp1::Decoder>();
     check::<mp2::Decoder>();
+    check::<mp3::Decoder>();
+    check::<mp3::Mp3File>();
     check::<audio_tracer::pcm::Decoder>();
     check::<truehd::Decoder>();
     check::<tta::Decoder>();
@@ -1166,6 +1185,14 @@ fn random_packets_do_not_panic() {
         let _ = decoder.decode(&packet);
         packet[1] |= 2;
         let _ = mp1::Decoder::new().decode(&packet);
+        packet[1] = 0xe3 | packet[1] & 0x18;
+        packet[2] &= 0x7f;
+        let mut decoder = mp3::Decoder::new();
+        for _ in 0..4 {
+            // The number after the header is how much the frame needs of the ones before.
+            packet[4] = random.below(2) as u8;
+            let _ = decoder.decode(&packet);
+        }
         let mut decoder = lpcm::DvdDecoder::new();
         for _ in 0..4 {
             let start = random.below(packet.len());
