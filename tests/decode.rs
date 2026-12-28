@@ -2,10 +2,18 @@
 //!
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
-use audio_tracer::{ac3, alac, dts, mp2, ogg, truehd, vorbis, wav, DecodeError, Frame, Speaker};
+use audio_tracer::{
+    ac3, alac, ape, dts, mp2, ogg, truehd, tta, vorbis, wav, wavpack, DecodeError, Frame, Speaker,
+};
 
 type Results = Vec<Result<Frame, DecodeError>>;
 type Decode = fn(&[u8]) -> Results;
+
+macro_rules! data {
+    ($name:literal) => {
+        include_bytes!(concat!("data/", $name))
+    };
+}
 
 fn decode_ac3(file: &[u8]) -> Results {
     let mut decoder = ac3::Decoder::new();
@@ -53,6 +61,38 @@ fn decode_ogg(file: &[u8]) -> Results {
     vorbis::OggFile::new(file).map_or_else(|error| vec![Err(error)], Iterator::collect)
 }
 
+fn decode_tta(file: &[u8]) -> Results {
+    let decode = || {
+        let file = tta::TtaFile::new(file)?;
+        let decoder = file.decoder()?;
+        Ok(file.packets().map(|packet| decoder.decode(packet?)).collect())
+    };
+    decode().unwrap_or_else(|error| vec![Err(error)])
+}
+
+fn decode_wavpack(file: &[u8]) -> Results {
+    let mut decoder = wavpack::Decoder::new();
+    wavpack::WavPackReader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+/// Decodes a WavPack file with a loss together with its correction file.
+fn decode_corrected(file: &[u8], correction: &[u8]) -> Results {
+    let mut decoder = wavpack::Decoder::new();
+    let corrections = wavpack::WavPackReader::new(correction);
+    wavpack::WavPackReader::new(file)
+        .zip(corrections)
+        .map(|(packet, correction)| decoder.decode_with_correction(packet?, correction?))
+        .collect()
+}
+
+fn decode_with_damaged_correction(correction: &[u8]) -> Results {
+    decode_corrected(data!("random-lossy.wv"), correction)
+}
+
+fn decode_ape(file: &[u8]) -> Results {
+    ape::ApeFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 fn decode_wav(file: &[u8]) -> Results {
     let decode = || {
         let file = wav::WavFile::new(file)?;
@@ -61,14 +101,8 @@ fn decode_wav(file: &[u8]) -> Results {
     vec![decode()]
 }
 
-macro_rules! data {
-    ($name:literal) => {
-        include_bytes!(concat!("data/", $name))
-    };
-}
-
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 26] = [
+const FILES: [(Decode, &[u8]); 46] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -95,9 +129,30 @@ const FILES: [(Decode, &[u8]); 26] = [
     (decode_truehd, data!("random-7.1.thd")),
     (decode_truehd, data!("random-5.1.mlp")),
     (decode_truehd, data!("tones.thd")),
+    (decode_tta, data!("random-stereo.tta")),
+    (decode_tta, data!("random-7.1.tta")),
+    (decode_tta, data!("tones.tta")),
+    (decode_wavpack, data!("random-stereo.wv")),
+    (decode_wavpack, data!("random-5.1.wv")),
+    (decode_wavpack, data!("random-float.wv")),
+    (decode_wavpack, data!("random-32-bit.wv")),
+    (decode_wavpack, data!("random-lossy.wv")),
+    (decode_with_damaged_correction, data!("random-lossy.wvc")),
+    (decode_wavpack, data!("tones.wv")),
+    (decode_wavpack, data!("tones-dsd.wv")),
+    (decode_ape, data!("version-3.80-normal.ape")),
+    (decode_ape, data!("version-3.81-high.ape")),
+    (decode_ape, data!("version-3.85-high.ape")),
+    (decode_ape, data!("version-3.91-extra-high.ape")),
+    (decode_ape, data!("version-3.95-high.ape")),
+    (decode_ape, data!("version-3.99-fast.ape")),
+    (decode_ape, data!("version-3.99-insane.ape")),
+    (decode_ape, data!("random-5.1.ape")),
+    (decode_ape, data!("random-32-bit.ape")),
 ];
 
-/// Compares with what FFmpeg made. The limit is for the loudest sample.
+/// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
+/// loudest sample.
 fn check(frames: Results, expected: &[u8], limit: f32) {
     let samples: Vec<f32> =
         frames.into_iter().flat_map(|frame| frame.unwrap().to_interleaved()).collect();
@@ -172,6 +227,55 @@ fn truehd() {
 }
 
 #[test]
+fn tta() {
+    check(decode_tta(data!("random-stereo.tta")), data!("random-stereo.tta.f32"), 0.0);
+    check(decode_tta(data!("random-7.1.tta")), data!("random-7.1.tta.f32"), 0.0);
+}
+
+#[test]
+fn wavpack() {
+    check(decode_wavpack(data!("random-stereo.wv")), data!("random-stereo.wv.f32"), 0.0);
+    check(decode_wavpack(data!("random-5.1.wv")), data!("random-5.1.wv.f32"), 0.0);
+    check(decode_wavpack(data!("random-float.wv")), data!("random-float.wv.f32"), 0.0);
+    check(decode_wavpack(data!("random-32-bit.wv")), data!("random-32-bit.wv.f32"), 0.0);
+    check(decode_wavpack(data!("random-lossy.wv")), data!("random-lossy.wv.f32"), 0.0);
+    let frames = decode_corrected(data!("random-lossy.wv"), data!("random-lossy.wvc"));
+    check(frames, data!("random-lossy.wvc.f32"), 0.0);
+}
+
+#[test]
+fn wavpack_with_dsd() {
+    let frame = decode_wavpack(data!("tones-dsd.wv")).remove(0).unwrap();
+    assert_eq!((frame.sample_rate(), frame.len()), (352800, 8192));
+    for (samples, tone) in frame.channels().iter().zip([1000.0, 3000.0]) {
+        // Ten times 1 ms, without the start
+        let samples = &samples[1000..4528];
+        for other in [1000.0, 3000.0] {
+            let expected = if other == tone { 0.4 } else { 0.0 };
+            let loudness = strength(samples, other, 352800.0);
+            assert!((loudness - expected).abs() < 0.01, "{loudness} of {other} Hz");
+        }
+    }
+}
+
+#[test]
+fn ape() {
+    check(decode_ape(data!("version-3.80-normal.ape")), data!("version-3.80-normal.ape.f32"), 0.0);
+    check(decode_ape(data!("version-3.81-high.ape")), data!("version-3.81-high.ape.f32"), 0.0);
+    check(decode_ape(data!("version-3.85-high.ape")), data!("version-3.85-high.ape.f32"), 0.0);
+    check(
+        decode_ape(data!("version-3.91-extra-high.ape")),
+        data!("version-3.91-extra-high.ape.f32"),
+        0.0,
+    );
+    check(decode_ape(data!("version-3.95-high.ape")), data!("version-3.95-high.ape.f32"), 0.0);
+    check(decode_ape(data!("version-3.99-fast.ape")), data!("version-3.99-fast.ape.f32"), 0.0);
+    check(decode_ape(data!("version-3.99-insane.ape")), data!("version-3.99-insane.ape.f32"), 0.0);
+    check(decode_ape(data!("random-5.1.ape")), data!("random-5.1.ape.f32"), 0.0);
+    check(decode_ape(data!("random-32-bit.ape")), data!("random-32-bit.ape.f32"), 0.0);
+}
+
+#[test]
 fn dts_in_a_dtshd_file() {
     let stream: &[u8] = data!("random-lossless.dts");
     let mut file = Vec::new();
@@ -227,6 +331,15 @@ fn wav() {
     assert_eq!(frame.to_i16(), samples);
 }
 
+/// How loud a tone is.
+fn strength(samples: &[f32], frequency: f32, sample_rate: f32) -> f32 {
+    let step = 2.0 * std::f32::consts::PI * frequency / sample_rate;
+    let part = |f: fn(f32) -> f32| -> f32 {
+        samples.iter().enumerate().map(|(i, s)| s * f(step * i as f32)).sum()
+    };
+    part(f32::cos).hypot(part(f32::sin)) * 2.0 / samples.len() as f32
+}
+
 #[test]
 fn channels_go_to_their_speakers() {
     use Speaker::*;
@@ -240,6 +353,8 @@ fn channels_go_to_their_speakers() {
         (decode_ogg(data!("tones.ogg")), back),
         (decode_alac(data!("tones.alac")), back),
         (decode_truehd(data!("tones.thd")), speakers),
+        (decode_tta(data!("tones.tta")), back),
+        (decode_wavpack(data!("tones.wv")), back),
     ] {
         let mut channels = vec![Vec::new(); 6];
         for frame in frames.into_iter().map(Result::unwrap) {
@@ -249,14 +364,7 @@ fn channels_go_to_their_speakers() {
         for ((samples, tone), speaker) in channels.iter().zip(tones).zip(speakers) {
             // Without the silence that some formats have at the start
             let samples = &samples[1600..6400];
-            let strength = |frequency: f32| {
-                let step = 2.0 * std::f32::consts::PI * frequency / 48000.0;
-                let part = |f: fn(f32) -> f32| -> f32 {
-                    samples.iter().enumerate().map(|(i, s)| s * f(step * i as f32)).sum()
-                };
-                part(f32::cos).hypot(part(f32::sin)) / 2400.0
-            };
-            let loudness = tones.map(strength);
+            let loudness = tones.map(|frequency| strength(samples, frequency, 48000.0));
             for (other, loudness) in tones.iter().zip(loudness) {
                 if *other == tone {
                     // The encoders for DTS and Vorbis change how loud the low tone is.
@@ -379,6 +487,38 @@ fn seed() -> u64 {
     std::env::var("AUDIO_TRACER_SEED").map_or(1, |seed| seed.parse().unwrap())
 }
 
+/// The checksum that TTA uses.
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |sum, byte| {
+        (0..8).fold(sum ^ u32::from(*byte), |sum, _| (sum >> 1) ^ (0xedb8_8320 * (sum & 1)))
+    })
+}
+
+/// Makes the checksums of a TTA file right again. Without this, the decoder does not even begin.
+fn repair_tta(file: &mut [u8]) {
+    let repair = |part: &mut [u8]| {
+        let (data, sum) = part.split_last_chunk_mut().unwrap();
+        *sum = crc32(data).to_le_bytes();
+    };
+    let long = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap());
+    let (rate, length) = (long(&file[10..14]), long(&file[14..18]));
+    repair(&mut file[..22]);
+    let packet_length = (u64::from(rate) * 256 / 245).max(1);
+    let mut end = 22 + 4 * u64::from(length).div_ceil(packet_length) as usize + 4;
+    if end > file.len() {
+        return;
+    }
+    repair(&mut file[22..end]);
+    for i in (22..end - 4).step_by(4) {
+        let size = long(&file[i..i + 4]) as usize;
+        if size < 4 || end + size > file.len() {
+            return;
+        }
+        repair(&mut file[end..end + size]);
+        end += size;
+    }
+}
+
 #[test]
 fn damaged_files_do_not_panic() {
     let mut random = Random(seed());
@@ -390,6 +530,9 @@ fn damaged_files_do_not_panic() {
                 damaged[position] ^= 1 << random.below(8);
             }
             damaged.truncate(damaged.len() - random.below(100));
+            if damaged.starts_with(b"TTA1") {
+                repair_tta(&mut damaged);
+            }
             for frame in decode(&damaged).into_iter().flatten() {
                 assert!(frame.channels().iter().flatten().all(|sample| sample.is_finite()));
             }

@@ -2,7 +2,7 @@
 //!
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
-use audio_tracer::{ac3, dts, mp2, truehd, vorbis, wav, DecodeError, Frame};
+use audio_tracer::{ac3, ape, dts, mp2, truehd, tta, vorbis, wav, wavpack, DecodeError, Frame};
 use std::error::Error;
 use std::time::{Duration, Instant};
 
@@ -11,9 +11,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let input = arguments.next().ok_or("usage: decode INPUT [OUTPUT]")?;
     let file = std::fs::read(input)?;
 
+    // Some files start with tags for the title and the like.
+    let sound = file.get(tag_size(&file)..).unwrap_or(&[]);
+
     let mut output = Output::default();
     let start = Instant::now();
-    match &file[..file.len().min(8)] {
+    match &sound[..sound.len().min(8)] {
         [b'O', b'g', b'g', b'S', ..] => {
             vorbis::OggFile::new(&file)?.for_each(|frame| output.add(frame))
         }
@@ -47,6 +50,22 @@ fn main() -> Result<(), Box<dyn Error>> {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
         }
+        [b'M', b'A', b'C', b' ' | b'F', ..] => {
+            ape::ApeFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'T', b'T', b'A', ..] => {
+            let tta = tta::TtaFile::new(&file)?;
+            let decoder = tta.decoder()?;
+            for packet in tta.packets() {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
+        [b'w', b'v', b'p', b'k', ..] => {
+            let mut decoder = wavpack::Decoder::new();
+            for packet in wavpack::WavPackReader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
         _ => {
             let wav = wav::WavFile::new(&file)?;
             let decoder = wav.decoder()?;
@@ -61,6 +80,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::fs::write(path, output.wav())?;
     }
     Ok(())
+}
+
+/// The size of an ID3v2 tag, which the decoders skip on their own.
+fn tag_size(file: &[u8]) -> usize {
+    match file {
+        [b'I', b'D', b'3', _, _, _, a, b, c, d, ..] => {
+            10 + [a, b, c, d].iter().fold(0, |size, byte| size << 7 | usize::from(**byte))
+        }
+        _ => 0,
+    }
 }
 
 #[derive(Default)]
