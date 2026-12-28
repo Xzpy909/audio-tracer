@@ -3,10 +3,11 @@
 //! Each format has its own module:
 //!
 //! - [`wav`], [`aiff`], [`au`] and [`pcm`] for these files, and samples without compression
+//! - [`adpcm`] for the ADPCM of Microsoft and of the IMA
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`ape`] for Monkey's Audio
-//! - [`caf`] for CAF files, which hold samples without compression, ALAC or other formats
+//! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
@@ -24,6 +25,7 @@
 //! afterwards.
 
 pub mod ac3;
+pub mod adpcm;
 pub mod aiff;
 pub mod alac;
 pub mod ape;

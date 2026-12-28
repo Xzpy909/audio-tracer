@@ -3,13 +3,14 @@
 //! ```no_run
 //! let file = std::fs::read("moonforge.wav")?;
 //! let wav = audio_tracer::wav::WavFile::new(&file)?;
-//! let decoder = wav.decoder()?;
-//! for part in wav.data().chunks(4096 * decoder.block()) {
-//!     let frame = decoder.decode(part);
+//! for frame in wav.frames()? {
+//!     let frame = frame?;
+//!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use crate::adpcm;
 use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
@@ -54,35 +55,48 @@ impl<'a> WavFile<'a> {
         } else {
             (Layout { order, name: 4, size: 4, counted: 0, align: 2 }, 12)
         };
-        let mut wav = None;
-        let mut large_size = None;
+        let (mut wav, mut data) = (None, None);
+        let (mut large_size, mut length) = (None, None);
         for chunk in layout.chunks(file.get(start..).unwrap_or(&[])) {
             if is_w64 && chunk.name[4..] != W64_NAME {
                 continue;
             }
             match &chunk.name[..4] {
-                b"data" => {
-                    let mut wav: PcmFile = wav.ok_or(NO_FORMAT)?;
+                b"data" if data.is_none() => {
                     // Programs that write to a pipe do not know the size.
                     let is_unknown = chunk.size <= layout.counted || chunk.size == 0xffff_ffff;
-                    wav.data = if is_unknown {
+                    if is_unknown {
                         let size = usize::try_from(large_size.unwrap_or(u64::MAX));
                         let size = size.unwrap_or(usize::MAX).min(chunk.rest.len());
-                        &chunk.rest[..size]
-                    } else {
-                        chunk.data
-                    };
-                    return Ok(WavFile(wav));
+                        data = Some(&chunk.rest[..size]);
+                        break;
+                    }
+                    data = Some(chunk.data);
                 }
-                b"fmt " => wav = Some(Self::read_format(chunk.data, order)?),
+                b"fmt " if data.is_none() => wav = Some(Sound::read(chunk.data, order)?),
+                b"fact" => length = order.field(chunk.data, 0, layout.size),
                 b"ds64" => large_size = order.field(chunk.data, 8, 8).filter(|&size| size != 0),
                 _ => {}
             }
         }
-        Err(DecodeError::Invalid("a WAV file has no sound"))
+        let data = data.ok_or(DecodeError::Invalid("a WAV file has no sound"))?;
+        Ok(WavFile(match wav.ok_or(NO_FORMAT)? {
+            Sound::Pcm { format, sample_rate, speakers } => {
+                PcmFile { format, sample_rate, speakers, data, adpcm: None }
+            }
+            Sound::Adpcm(decoder) => PcmFile::with_adpcm(decoder, data, length),
+        }))
     }
+}
 
-    fn read_format(content: &[u8], order: Order) -> Result<PcmFile<'a>> {
+/// What the part with the settings says.
+enum Sound {
+    Pcm { format: Format, sample_rate: u32, speakers: Vec<Speaker> },
+    Adpcm(adpcm::Decoder),
+}
+
+impl Sound {
+    fn read(content: &[u8], order: Order) -> Result<Self> {
         let field = |start, size| order.field(content, start, size).ok_or(NO_FORMAT);
         let mut code = field(0, 2)?;
         let channels = field(2, 2)? as usize;
@@ -96,8 +110,24 @@ impl<'a> WavFile<'a> {
                 return Err(DecodeError::Unsupported("this kind of sound in a WAV file"));
             }
         }
-        if channels == 0 || sample_rate == 0 || block == 0 || !block.is_multiple_of(channels) {
-            return Err(DecodeError::Invalid("the format of a WAV file is not possible"));
+        let not_possible = DecodeError::Invalid("the format of a WAV file is not possible");
+        if channels == 0 || sample_rate == 0 || block == 0 {
+            return Err(not_possible);
+        }
+        let adpcm = match code {
+            2 => Some(adpcm::Format::Microsoft { block, more_factors: more_factors(content) }),
+            0x11 => Some(adpcm::Format::Ima { block, bits: field(14, 2)? as u32 }),
+            0x69 => Some(adpcm::Format::Xbox),
+            _ => None,
+        };
+        if let Some(format) = adpcm {
+            if order == Order::Big {
+                return Err(DecodeError::Unsupported("ADPCM with the highest byte first"));
+            }
+            return adpcm::Decoder::new(format, sample_rate, &speakers).map(Sound::Adpcm);
+        }
+        if !block.is_multiple_of(channels) {
+            return Err(not_possible);
         }
         let bytes = block / channels;
         let encoding = match code {
@@ -106,13 +136,19 @@ impl<'a> WavFile<'a> {
             3 => Encoding::Float,
             6 => Encoding::ALaw,
             7 => Encoding::MuLaw,
-            2 | 0x11 => return Err(DecodeError::Unsupported("ADPCM in a WAV file")),
             0x55 => return Err(DecodeError::Unsupported("MP3 in a WAV file")),
             0x2000 => return Err(DecodeError::Unsupported("AC-3 in a WAV file")),
             0x2001 => return Err(DecodeError::Unsupported("DTS in a WAV file")),
             _ => return Err(DecodeError::Unsupported("this kind of sound in a WAV file")),
         };
         let format = Format { encoding, bytes, big_endian: order == Order::Big };
-        Ok(PcmFile { format, sample_rate, speakers, data: &[] })
+        Ok(Sound::Pcm { format, sample_rate, speakers })
     }
+}
+
+/// The factors for Microsoft ADPCM after the first seven, which are the same in all files.
+fn more_factors(content: &[u8]) -> Vec<[i16; 2]> {
+    let count = Order::Little.field(content, 20, 2).unwrap_or(0) as usize;
+    let pairs = content.get(22..).unwrap_or(&[]).chunks_exact(4).take(count).skip(7);
+    pairs.map(|p| [i16::from_le_bytes([p[0], p[1]]), i16::from_le_bytes([p[2], p[3]])]).collect()
 }

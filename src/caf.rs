@@ -1,7 +1,7 @@
 //! CAF files, the Core Audio Format of Apple.
 //!
 //! Such a file can hold many formats. [`CafFile::frames`] decodes samples without compression, µ-law,
-//! A-law and ALAC. For the others, [`CafFile::packets`] gives what is stored.
+//! A-law, ADPCM and ALAC. For the others, [`CafFile::packets`] gives what is stored.
 //!
 //! ```no_run
 //! let file = std::fs::read("moonforge.caf")?;
@@ -13,6 +13,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use crate::adpcm;
 use crate::alac;
 use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
@@ -31,6 +32,7 @@ pub struct CafFile<'a> {
 }
 
 const NO_FORMAT: DecodeError = DecodeError::Invalid("a CAF file does not say what it holds");
+const NOT_POSSIBLE: DecodeError = DecodeError::Invalid("the format of a CAF file is not possible");
 const LAYOUT: Layout = Layout { order: Order::Big, name: 4, size: 8, counted: 0, align: 1 };
 
 /// Uncompressed samples come in packets of this many.
@@ -150,14 +152,15 @@ impl<'a> CafFile<'a> {
 
     /// Decodes all packets. This gives an error if the format is one of those that it can not decode.
     pub fn frames(&self) -> Result<impl Iterator<Item = Result<Frame>> + use<'a>> {
-        let decoder = self.decoder()?;
+        let mut decoder = self.decoder()?;
         let start = self.table.map_or(0, |table| table.start);
         let end = self.table.map_or(u64::MAX, |table| start.saturating_add(table.length));
         let mut position = 0;
         Ok(self.packets().map(move |packet| {
-            let mut frame = match &decoder {
+            let mut frame = match &mut decoder {
                 Decoder::Pcm(decoder) => decoder.decode(packet?),
                 Decoder::Alac(decoder) => decoder.decode(packet?)?,
+                Decoder::Adpcm(decoder) => decoder.decode(packet?)?,
             };
             let place = |sample: u64| usize::try_from(sample.saturating_sub(position)).ok();
             let (first, last) = (place(start), place(end));
@@ -176,20 +179,35 @@ impl<'a> CafFile<'a> {
             b"ulaw" => (Encoding::MuLaw, true),
             b"alaw" => (Encoding::ALaw, true),
             b"alac" => return alac::Decoder::new(self.settings).map(Decoder::Alac),
-            b"ima4" => return Err(DecodeError::Unsupported("ADPCM in a CAF file")),
+            b"ima4" => return self.adpcm_decoder(adpcm::Format::Apple),
+            // These have the numbers of WAV files.
+            b"ms\0\x02" => {
+                let format = adpcm::Format::Microsoft { block: bytes, more_factors: Vec::new() };
+                return self.adpcm_decoder(format);
+            }
+            b"ms\0\x11" => return self.adpcm_decoder(adpcm::Format::Ima { block: bytes, bits: 4 }),
             _ => return Err(DecodeError::Unsupported("this kind of sound in a CAF file")),
         };
         if samples != 1 || bytes == 0 || !bytes.is_multiple_of(channels) {
-            return Err(DecodeError::Invalid("the format of a CAF file is not possible"));
+            return Err(NOT_POSSIBLE);
         }
         let format = Format { encoding, bytes: bytes / channels, big_endian };
         pcm::Decoder::new(format, sample_rate, &self.speakers).map(Decoder::Pcm)
+    }
+
+    fn adpcm_decoder(&self, format: adpcm::Format) -> Result<Decoder> {
+        let decoder = adpcm::Decoder::new(format, self.description.sample_rate, &self.speakers)?;
+        if decoder.block() != self.description.bytes {
+            return Err(NOT_POSSIBLE);
+        }
+        Ok(Decoder::Adpcm(decoder))
     }
 }
 
 enum Decoder {
     Pcm(pcm::Decoder),
     Alac(alac::Decoder),
+    Adpcm(adpcm::Decoder),
 }
 
 impl Description {
@@ -200,7 +218,7 @@ impl Description {
         let channels = field(24, 4)? as usize;
         if !(1.0..=f64::from(u32::MAX)).contains(&sample_rate) || !(1..=0xffff).contains(&channels)
         {
-            return Err(DecodeError::Invalid("the format of a CAF file is not possible"));
+            return Err(NOT_POSSIBLE);
         }
         Ok(Description {
             sample_rate: sample_rate as u32,
