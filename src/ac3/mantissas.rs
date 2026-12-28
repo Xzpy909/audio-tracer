@@ -3,7 +3,7 @@
 use super::codebooks::*;
 use super::tables::{FRAME_QUANTIZERS, QUANTIZERS};
 use crate::bits::BitReader;
-use crate::error::Result;
+use crate::error::{DecodeError, Result};
 
 /// Values that were read together with others but are not used yet.
 #[derive(Default)]
@@ -68,6 +68,9 @@ pub(super) fn read_frame(bits: &mut BitReader, levels: &[u8]) -> Result<Vec<Opti
         match mode {
             3 => {
                 let code = bits.bits(5)?;
+                if code > 26 {
+                    return Err(DecodeError::Invalid("a block of an AC-3 frame is damaged"));
+                }
                 gains.extend([code / 9, code / 3 % 3, code % 3]);
             }
             _ => gains.push(bits.bits(1)? * mode),

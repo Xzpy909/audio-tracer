@@ -1,4 +1,19 @@
 //! Audio decoders in pure Rust, with no dependencies and no unsafe code.
+//!
+//! Each format has its own module:
+//!
+//! - [`wav`] and [`pcm`] for WAV files, and samples without compression
+//! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
+//! - [`dts`] for DTS, also when it is packed for audio CDs
+//! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
+//!
+//! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
+//! [`Speaker`]s they are for. The channels are always in the order of WAV files. Samples can be
+//! louder than 1, so they have to be limited before they become whole numbers. [`Frame::to_i16`]
+//! does that.
+//!
+//! Damaged data gives a [`DecodeError`], and never a panic. The next packet can be decoded
+//! afterwards.
 
 pub mod ac3;
 pub mod dts;

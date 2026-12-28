@@ -1,0 +1,7 @@
+# Data must not be changed by line ending conversion.
+*.ac3 binary
+*.bin binary
+*.dts binary
+*.eac3 binary
+*.f32 binary
+*.ogg binary
