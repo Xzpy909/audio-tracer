@@ -1,0 +1,47 @@
+coefficients, kind 0, difference False:
+  end ['111101'], direct ['01001011000'], only errors []
+  666 codes, levels are whole numbers up to 0.00002
+coefficients, kind 0, difference True:
+  end ['00010'], direct ['100010101'], only errors []
+  555 codes, levels are whole numbers up to 0.00001
+coefficients, kind 1, difference False:
+  end ['011110110'], direct ['01111100110'], only errors []
+  1336 codes, levels are whole numbers up to 0.00011
+coefficients, kind 1, difference True:
+  end ['1101001'], direct ['110110010'], only errors []
+  1072 codes, levels are whole numbers up to 0.00005
+coefficients, kind 2, difference False:
+  end ['011110'], direct ['111100000001'], only errors []
+  476 codes, levels are whole numbers up to 0.00002
+coefficients, kind 2, difference True:
+  end ['1011'], direct ['1101000111'], only errors []
+  435 codes, levels are whole numbers up to 0.00001
+loudness of the bands:
+  no change: [('0', 25)] (code, bands)
+  not found at first: ['1111111111111110011']
+  found from a lower start: {'1111111111111110011': 60}
+  121 codes, steps -60 to 60, complete 1.0, not found []
+loudness of the noise:
+  bands that can be noise: [4]
+  two of these bands: lines 819 to 884 and 884 to 1116
+  37 codes, steps -18 to 18, whole numbers up to 0.121, complete 1.0
+bands:
+  from 49012 Hz on there is a band after border 24: [24500] fit
+  44100 Hz, size 128: [0, 4, 8, 12, 16, 20, 28, 36, 44, 56, 72, 92, 128]
+  44100 Hz, size 256: [0, 4, 12, 16, 24, 32, 36, 44, 52, 64, 76, 88, 112, 140, 180, 256]
+  44100 Hz, size 512: [0, 4, 12, 20, 24, 36, 48, 56, 64, 88, 104, 124, 148, 180, 220, 280, 360, 512]
+  32000 Hz, size 128: [0, 4, 8, 16, 20, 24, 36, 52, 76, 96, None, 128]
+  32000 Hz, size 256: [0, 4, 12, 16, 20, 28, 36, 52, 72, 84, 104, 124, 152, 192, None, 256]
+  32000 Hz, size 512: [0, 8, 12, 20, 28, 40, 56, 76, 100, 140, 172, 204, 248, 304, 384, None, 512]
+  31999 Hz, size 128: [0, 4, 12, 16, 24, 32, 44, 64, 88, 112, 128]
+  31999 Hz, size 256: [0, 4, 12, 20, 24, 36, 48, 64, 88, 104, 124, 148, 180, 220, 256]
+  31999 Hz, size 512: [0, 4, 8, 12, 20, 24, 28, 36, 44, 52, 60, 68, 80, 92, 108, 124, 148, 172, 204, 248, 296, 356, 440, 512]
+  32000 Hz, size 128: line 116 is in band 9
+filter:
+  the halves with each number: ['+', '-', '+', '-', '+', '-', '+', '-', '+', '-'], double roots are equal up to 0.0333
+  the first filter: [-1.95, -1.846, -1.585, -1.193, -0.604, -0.072, 0.614, 1.102, 0.838, 1.822]
+  the rest that does not fit: 1.8e-05 of the loudness
+  the two halves of the measurements differ by up to 1.9e-07
+no effect, so it cannot be found: edge 10 at 32000 Hz, size 128. 120 is used
+no effect, so it cannot be found: edge 14 at 32000 Hz, size 256. 236 is used
+no effect, so it cannot be found: edge 15 at 32000 Hz, size 512. 468 is used
