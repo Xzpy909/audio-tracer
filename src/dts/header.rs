@@ -32,6 +32,10 @@ pub(super) struct Header {
     pub front_sum: bool,
     /// The same for the surround channels.
     pub surround_sum: bool,
+    /// Whether there is a channel for the back center after the other ones (DTS-ES).
+    pub has_back_center: bool,
+    /// Whether the surround channels have the back center in them too.
+    pub is_center_mixed: bool,
 }
 
 const RATES: [u32; 16] =
@@ -64,8 +68,10 @@ impl Header {
         let bitrate = bits.bits(5)?;
         bits.skip(1)?;
         let has_compression = bits.flag()?;
-        // Times, more data after the channels, and facts about the recording and extensions
-        bits.skip(7)?;
+        // Times, more data after the channels, and facts about the recording
+        bits.skip(3)?;
+        let extension = bits.bits(3)?;
+        let has_back_center = bits.flag()? && extension == 0;
         let has_more_words = bits.flag()?;
         let low_frequency = match bits.bits(2)? {
             0 => None,
@@ -79,7 +85,8 @@ impl Header {
         }
         let is_exact = bits.flag()?;
         // The version, and more facts about the recording
-        bits.skip(9)?;
+        bits.skip(8)?;
+        let is_center_mixed = bits.flag()?;
         let front_sum = bits.flag()?;
         let surround_sum = bits.flag()?;
         bits.skip(4)?;
@@ -103,6 +110,8 @@ impl Header {
             is_exact,
             front_sum: front_sum || mode == 3,
             surround_sum,
+            has_back_center,
+            is_center_mixed,
         })
     }
 
@@ -177,13 +186,4 @@ impl Packing {
         }
         Cow::Owned(bytes)
     }
-}
-
-/// The size of an extension in bytes, from its start.
-pub(super) fn extension_size(data: &[u8]) -> Result<usize> {
-    let mut bits = BitReader::new(data);
-    bits.skip(32 + 8 + 2)?;
-    let is_large = bits.flag()?;
-    bits.skip(if is_large { 12 } else { 8 })?;
-    Ok(bits.size(if is_large { 20 } else { 16 })? + 1)
 }
