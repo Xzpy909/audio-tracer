@@ -273,9 +273,8 @@ The decoders are new code. How the formats work was learned from these places:
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
 - Musepack: the crates `oxideav-musepack` and `musepack-rs`
-- WMA Standard: the crate `oxideav-wma`, compared with FFmpeg. That crate says that its tables of numbers
-  were extracted from the data of Microsoft's own decoder for WMA Standard. The tables here are from
-  that crate, so they come from there too
+- WMA Standard: the crate `oxideav-wma`, compared with FFmpeg. The tables of numbers are not from there,
+  see below
 - WMA Professional and Lossless: there is no public description. What is known about them comes mostly
   from the decoders of FFmpeg. This is new code, and the source code of FFmpeg was not looked at for it
 - ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
@@ -283,15 +282,21 @@ The decoders are new code. How the formats work was learned from these places:
 - The lists of speakers in CAF and AIFF files: Core Audio, compared with FFmpeg
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
-`oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack and WMA Standard
-are from the crates `oxideav-musepack` and `oxideav-wma`, see above for where the second one has them
-from. The table of noise for TrueHD is from the crate `truehd`. The two tables in `src/ape/bits.rs` come
-from Monkey's Audio, and are also in the crate `oxideav-ape`.
+`oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
+from the crate `oxideav-musepack`. The table of noise for TrueHD is from the crate `truehd`. The two
+tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
 
 The numbers that only lossless DTS-HD needs are not in these crates. They were worked out from the
 sound that FFmpeg decodes: test streams were made for this, and the numbers were calculated from the
 result. Those for joining two bands were then completed with the known values of the format. The codes of
 WMA Professional were found in the same way.
+
+The tables of WMA Standard were worked out like this too, by the programs in
+[tools/wma-standard-tables](tools/wma-standard-tables), which can be run again. Versions of this
+project before that had tables from the crate `oxideav-wma`, which says that it extracted them from
+Microsoft's own decoder. They were only compared with the new ones at the end. The numbers that files
+use are the same, as the format needs them, but those of the filter have more digits now. Three numbers
+have no effect on the sound, so they could not be found and were chosen.
 
 Two of the small test files, `back-center.dts` and `back-center-lossless.dts`, are the start of
 samples from the project dcadec, which are in the public domain. `random-5.1.ape` and
@@ -306,9 +311,9 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 
 Some parts and test files are an exception:
 
-- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack` and
-  `src/wma/standard`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So are the
-  two test files from `oxideav-ape`.
+- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2` and `src/musepack`, and
+  the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
+  are the two test files from `oxideav-ape`.
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
   [Apache License, Version 2.0](LICENSE-APACHE) only. So are `src/objects/metadata.rs`,
   `src/objects/renderer.rs`, `src/ac3/objects.rs`, `src/ac3/filter_bank.rs` and

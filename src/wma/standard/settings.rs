@@ -1,7 +1,7 @@
 //! What follows from the settings of a WMA Standard stream.
 
 use super::super::Format;
-use super::tables::CRITICAL_BANDS;
+use super::tables::{CRITICAL_BANDS, EDGES};
 use crate::error::{DecodeError, Result};
 use std::ops::Range;
 
@@ -39,26 +39,6 @@ pub(crate) struct Size {
     pub noise: Vec<Range<usize>>,
 }
 
-/// Where bands start and end in blocks of 128, 256 and 512 samples. The first rows are for
-/// 44100 Hz and above, then for 32000 Hz and for 22050 Hz.
-const EDGES: [[&[usize]; 3]; 3] = [
-    [
-        &[0, 4, 8, 12, 16, 20, 28, 36, 44, 56, 72, 92, 128],
-        &[0, 4, 12, 16, 24, 32, 36, 44, 52, 64, 76, 88, 112, 140, 180, 256],
-        &[0, 4, 12, 20, 24, 36, 48, 56, 64, 88, 104, 124, 148, 180, 220, 280, 360, 512],
-    ],
-    [
-        &[0, 4, 8, 16, 20, 24, 36, 52, 76, 96, 124, 128],
-        &[0, 4, 12, 16, 20, 28, 36, 52, 72, 84, 104, 124, 152, 192, 248, 256],
-        &[0, 8, 12, 20, 28, 40, 56, 76, 100, 140, 172, 204, 248, 304, 384, 496, 512],
-    ],
-    [
-        &[0, 4, 12, 16, 24, 32, 44, 64, 88, 112, 128],
-        &[0, 4, 12, 20, 24, 36, 48, 64, 88, 104, 124, 148, 180, 220, 256],
-        &[],
-    ],
-];
-
 fn edges(is_version_1: bool, sample_rate: usize, size: usize) -> Vec<usize> {
     let mut edges = vec![0];
     if is_version_1 {
@@ -75,9 +55,7 @@ fn edges(is_version_1: bool, sample_rate: usize, size: usize) -> Vec<usize> {
     let row = [44100, 32000, 22050].iter().position(|&rate| sample_rate >= rate);
     let column = [128, 256, 512].iter().position(|&with| with == size);
     if let (Some(row), Some(column)) = (row, column) {
-        if !EDGES[row][column].is_empty() {
-            return EDGES[row][column].to_vec();
-        }
+        return EDGES[row][column].to_vec();
     }
     for end in CRITICAL_BANDS {
         // Rounded to a multiple of 4

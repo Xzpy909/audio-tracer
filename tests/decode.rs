@@ -167,7 +167,7 @@ fn decode_wma(file: &[u8]) -> Results {
 }
 
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 73] = [
+const FILES: [(Decode, &[u8]); 74] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -234,6 +234,7 @@ const FILES: [(Decode, &[u8]); 73] = [
     (decode_wma, data!("tones-1.wma")),
     (decode_wma, data!("tones-2.wma")),
     (decode_wma, data!("tones-noise.wma")),
+    (decode_wma, data!("random-filter.wma")),
     (decode_wma, data!("random-stereo-pro.wma")),
     (decode_wma, data!("random-5.1-pro.wma")),
     (decode_wma, data!("random-stereo-lossless.wma")),
@@ -718,6 +719,8 @@ fn musepack() {
 fn wma() {
     check(decode_wma(data!("tones-1.wma")), data!("tones-1.wma.f32"), 1e-5);
     check(decode_wma(data!("tones-2.wma")), data!("tones-2.wma.f32"), 1e-5);
+    let expected = data!("random-filter.wma.f32");
+    check(decode_wma(data!("random-filter.wma")), expected, 1e-5);
     let expected = data!("random-stereo-pro.wma.f32");
     check(decode_wma(data!("random-stereo-pro.wma")), expected, 1e-5);
     check(decode_wma(data!("random-5.1-pro.wma")), data!("random-5.1-pro.wma.f32"), 1e-5);

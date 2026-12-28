@@ -33,8 +33,6 @@ impl Coefficients {
         for (level, &runs) in (1..).zip(self.runs) {
             steps.extend((0..runs).map(|zeros| Step::Level { zeros, level }));
         }
-        // The largest table has a last code that is never used.
-        let step = |value| steps.get(usize::from(value)).copied().unwrap_or_default();
-        Codes::new(unpack(self.codes).map(|(length, value)| (length, step(value))))
+        Codes::new(unpack(self.codes).map(|(length, value)| (length, steps[usize::from(value)])))
     }
 }
