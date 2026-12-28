@@ -33,18 +33,26 @@ const DAMAGED: DecodeError = DecodeError::Invalid("a packet of Monkey's Audio is
 pub struct ApeFile<'a> {
     file: &'a [u8],
     header: Header,
+    speakers: Vec<Speaker>,
 }
 
 impl<'a> ApeFile<'a> {
     /// Reads the start of a file.
     pub fn new(file: &'a [u8]) -> Result<Self> {
         let file = header::skip_tags(file);
-        Ok(ApeFile { file, header: Header::read(file)? })
+        let header = Header::read(file)?;
+        let speakers = Speaker::usual(header.channels);
+        Ok(ApeFile { file, header, speakers })
     }
 
     /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
         self.header.sample_rate
+    }
+
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
     }
 
     /// The number of samples in each channel.
@@ -102,8 +110,7 @@ impl<'a> ApeFile<'a> {
                 .or_else(|_| self.decode_new::<i16>(bits(), length, Limits::Fewer)),
             _ => self.decode_new::<i16>(bits(), length, Limits::Usual),
         }?;
-        let speakers = Speaker::usual(header.channels);
-        Ok(Frame::from_whole(header.sample_rate, &speakers, &channels, header.depth))
+        Ok(Frame::from_whole(header.sample_rate, &self.speakers, &channels, header.depth))
     }
 
     /// Decodes a packet from before version 3.93. Its channels come one after the other.

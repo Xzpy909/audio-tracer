@@ -12,12 +12,14 @@ use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 use filters::{Cascade, Fixed, Together};
 
+#[derive(Clone, Debug)]
 pub(super) struct Decoder {
     frames: Frames,
     samples: Samples,
 }
 
 /// Turns frames into samples.
+#[derive(Clone, Debug)]
 struct Samples {
     layout: Layout,
     /// The bits of a sample.
@@ -30,7 +32,7 @@ struct Samples {
     setup: Option<Setup>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 struct Channel {
     samples: Vec<i32>,
     is_coded: bool,
@@ -40,6 +42,7 @@ struct Channel {
 }
 
 /// What stays the same from one block to the next.
+#[derive(Clone, Debug)]
 struct Setup {
     has_sum: bool,
     fixed: Option<Fixed>,

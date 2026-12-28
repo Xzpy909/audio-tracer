@@ -28,6 +28,8 @@ use filter::DsdFilter;
 #[derive(Clone, Debug)]
 pub struct DsdFile<'a> {
     bit_rate: u32,
+    /// In the order in which the channels are stored.
+    stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
     /// The bytes of each channel, if the file says it.
     length: Option<u64>,
@@ -96,7 +98,8 @@ impl<'a> DsdFile<'a> {
                     };
                     dsd = Some(DsdFile {
                         bit_rate: field(16, 4)? as u32,
-                        speakers,
+                        stored: speakers,
+                        speakers: Vec::new(),
                         length: Some(field(24, 8)?.div_ceil(8)),
                         storage: Storage::Blocks { size, is_low_first },
                         data: &[],
@@ -137,13 +140,15 @@ impl<'a> DsdFile<'a> {
                 b"DST " => Storage::Compressed,
                 _ => continue,
             };
-            return DsdFile { bit_rate, speakers, length: None, storage, data: chunk.data }.check();
+            let (stored, speakers, length, data) = (speakers, Vec::new(), None, chunk.data);
+            return DsdFile { bit_rate, stored, speakers, length, storage, data }.check();
         }
         Err(NO_SOUND)
     }
 
-    fn check(self) -> Result<Self> {
-        if self.speakers.is_empty() || self.bit_rate < 8 {
+    fn check(mut self) -> Result<Self> {
+        self.speakers = Speaker::sorted(&self.stored);
+        if self.stored.is_empty() || self.bit_rate < 8 {
             return Err(NO_FORMAT);
         }
         if matches!(self.storage, Storage::Compressed) {
@@ -167,13 +172,19 @@ impl<'a> DsdFile<'a> {
         self.bit_rate / 8
     }
 
-    /// The speakers in the order in which the channels are stored.
+    /// The speakers in the order in which the frames have them.
     pub fn speakers(&self) -> &[Speaker] {
         &self.speakers
     }
 
+    /// The speakers in the order in which the [`packets`](Self::packets) have their channels.
+    pub fn stored_speakers(&self) -> &[Speaker] {
+        &self.stored
+    }
+
     /// The bits, without turning them into samples. Each packet has a list of bytes for each channel,
-    /// in the order of [`speakers`](Self::speakers). The first bit is the highest one of a byte.
+    /// in the order of [`stored_speakers`](Self::stored_speakers). The first bit is the highest one
+    /// of a byte.
     ///
     /// After a damaged packet, it goes on with the next.
     pub fn packets(&self) -> impl Iterator<Item = Result<Vec<Vec<u8>>>> + use<'a> {
@@ -218,7 +229,7 @@ impl<'a> DsdFile<'a> {
     /// Turns all packets into normal samples.
     pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
         let mut filters = vec![DsdFilter::new(); self.speakers.len()];
-        let (sample_rate, speakers) = (self.sample_rate(), self.speakers.clone());
+        let (sample_rate, speakers) = (self.sample_rate(), self.stored.clone());
         self.packets().map(move |packet| {
             let packet = packet?;
             let channels = packet.iter().zip(&mut filters);

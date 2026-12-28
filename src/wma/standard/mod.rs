@@ -14,6 +14,7 @@ use block::{Books, Channel};
 use noise::Noise;
 use settings::Settings;
 
+#[derive(Clone, Debug)]
 pub(super) struct Decoder {
     settings: Settings,
     books: Books,

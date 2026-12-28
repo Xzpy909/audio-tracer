@@ -3,7 +3,7 @@
 //! ```no_run
 //! let file = std::fs::read("moonforge.aiff")?;
 //! let aiff = audio_tracer::aiff::AiffFile::new(&file)?;
-//! for frame in aiff.frames()? {
+//! for frame in aiff.frames() {
 //!     let frame = frame?;
 //!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
@@ -64,36 +64,35 @@ impl<'a> AiffFile<'a> {
         let speakers = speakers
             .filter(|speakers| speakers.len() == common.channels)
             .unwrap_or_else(|| Speaker::usual(common.channels));
-        let adpcm = if common.format.encoding == Encoding::Adpcm {
-            Some(adpcm::Decoder::new(adpcm::Format::Apple, common.sample_rate, &speakers)?)
-        } else {
-            None
-        };
-        // For ADPCM, the length is the number of packets.
-        let block = match &adpcm {
-            Some(decoder) => decoder.block(),
-            None => common.format.bytes * common.channels,
-        };
-        let size = common.length.saturating_mul(block);
         // Programs that write to a pipe do not know the length.
-        let size = if common.length == 0 { data.len() } else { size.min(data.len()) };
-        let data = &data[..size];
-        if let Some(decoder) = adpcm {
-            return Ok(AiffFile(PcmFile::with_adpcm(decoder, data, None)));
+        let cut = |block: usize| {
+            let size = common.length.saturating_mul(block);
+            if common.length == 0 {
+                data
+            } else {
+                &data[..size.min(data.len())]
+            }
+        };
+        let sample_rate = common.sample_rate;
+        match common.format {
+            Some(format) => {
+                let data = cut(format.bytes * common.channels);
+                PcmFile::new(format, sample_rate, &speakers, data).map(AiffFile)
+            }
+            None => {
+                let decoder = adpcm::Decoder::new(adpcm::Format::Apple, sample_rate, &speakers)?;
+                // The length is the number of packets.
+                let data = cut(decoder.block());
+                Ok(AiffFile(PcmFile::with_adpcm(decoder, data, None)))
+            }
         }
-        Ok(AiffFile(PcmFile {
-            format: common.format,
-            sample_rate: common.sample_rate,
-            speakers,
-            data,
-            adpcm: None,
-        }))
     }
 }
 
 /// What the part with the settings says.
 struct Common {
-    format: Format,
+    /// Without one, it is ADPCM.
+    format: Option<Format>,
     sample_rate: u32,
     channels: usize,
     /// The samples of each channel, or the packets if they are compressed.
@@ -112,6 +111,7 @@ impl Common {
         if channels == 0 || !(1.0..=f64::from(u32::MAX)).contains(&sample_rate) {
             return Err(DecodeError::Invalid("the format of an AIFF file is not possible"));
         }
+        let sample_rate = sample_rate as u32;
         let whole = |big_endian| {
             let format =
                 Format { encoding: Encoding::Signed, bytes: depth.div_ceil(8), big_endian };
@@ -135,9 +135,9 @@ impl Common {
             b"fl64" | b"FL64" => other(Encoding::Float, 8),
             b"ulaw" | b"ULAW" => other(Encoding::MuLaw, 1),
             b"alaw" | b"ALAW" => other(Encoding::ALaw, 1),
-            b"ima4" => other(Encoding::Adpcm, 2),
+            b"ima4" => return Ok(Common { format: None, sample_rate, channels, length }),
             _ => Err(DecodeError::Unsupported("this kind of sound in an AIFF file")),
         }?;
-        Ok(Common { format, sample_rate: sample_rate as u32, channels, length })
+        Ok(Common { format: Some(format), sample_rate, channels, length })
     }
 }

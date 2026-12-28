@@ -29,6 +29,7 @@ pub(crate) use stream::{LayerDecoder, LayerReader};
 /// Decodes the packets of a stream, one after the other.
 ///
 /// Streams with more than two channels give the two channels that every decoder can play.
+#[derive(Clone, Debug)]
 pub struct Decoder(LayerDecoder);
 
 impl Default for Decoder {

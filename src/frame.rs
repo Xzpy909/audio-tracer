@@ -70,6 +70,13 @@ impl Speaker {
         speakers.to_vec()
     }
 
+    /// The order in which a [`Frame`] has these speakers.
+    pub(crate) fn sorted(speakers: &[Speaker]) -> Vec<Speaker> {
+        let mut speakers = speakers.to_vec();
+        speakers.sort();
+        speakers
+    }
+
     /// The speakers for the bits of a mask, as WAV files have it.
     pub(crate) fn named(mask: u32, channels: usize) -> Vec<Speaker> {
         use Speaker::*;

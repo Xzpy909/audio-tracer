@@ -10,6 +10,7 @@ fn read_up_to(bits: &mut BitReader, largest: u32) -> Result<u32> {
 }
 
 /// A filter that does not change.
+#[derive(Clone, Debug)]
 pub(super) struct Fixed {
     weights: Vec<i32>,
     shift: u32,
@@ -41,7 +42,7 @@ impl Fixed {
 }
 
 /// The last samples and how they change the weights, the newest one first.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 struct Before {
     /// How many samples there are.
     count: usize,
@@ -84,7 +85,7 @@ impl Before {
 }
 
 /// Some filters, one after the other. Each one guesses what the next one left over.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Cascade {
     filters: Vec<Filter>,
     /// How far a sample changes the weights.
@@ -93,6 +94,7 @@ pub(super) struct Cascade {
     is_old: bool,
 }
 
+#[derive(Clone, Debug)]
 struct Filter {
     weights: Vec<i16>,
     shift: u32,
@@ -179,6 +181,7 @@ impl Filter {
 }
 
 /// A filter that guesses a sample from the last ones of all channels.
+#[derive(Clone, Debug)]
 pub(super) struct Together {
     /// For each channel, the weights of all samples before.
     weights: Vec<Vec<i16>>,

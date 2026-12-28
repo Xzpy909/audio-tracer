@@ -3,6 +3,7 @@
 use super::bits::{length, read_float, BitReader};
 use crate::error::{DecodeError, Result};
 
+#[derive(Debug)]
 pub(super) struct Codebook {
     /// How many numbers belong to each code.
     pub dimensions: usize,

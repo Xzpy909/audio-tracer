@@ -7,7 +7,7 @@
 //! use audio_tracer::alac::Decoder;
 //!
 //! # let (settings, packets) = (vec![], vec![vec![]]);
-//! let decoder = Decoder::new(&settings)?;
+//! let mut decoder = Decoder::new(&settings)?;
 //! for packet in &packets {
 //!     let frame = decoder.decode(packet)?;
 //!     println!("{} samples for {:?}", frame.len(), frame.speakers());
@@ -32,7 +32,8 @@ pub struct Decoder {
     codes: CodeSettings,
     sample_rate: u32,
     /// In the order in which the channels are stored.
-    speakers: &'static [Speaker],
+    stored: &'static [Speaker],
+    speakers: Vec<Speaker>,
 }
 
 /// How the size of the codes follows the size of the samples.
@@ -77,12 +78,14 @@ impl Decoder {
         if !(1..=1 << 20).contains(&frame_size) || sample_rate == 0 || most_bits == 0 {
             return Err(DecodeError::Invalid("the ALAC settings are not possible"));
         }
+        let stored = speakers(channels)?;
         Ok(Decoder {
             frame_size: frame_size as usize,
             depth,
             codes: CodeSettings { speed, start, most_bits: most_bits.min(31) },
             sample_rate,
-            speakers: speakers(channels)?,
+            stored,
+            speakers: Speaker::sorted(stored),
         })
     }
 
@@ -91,11 +94,16 @@ impl Decoder {
         self.sample_rate
     }
 
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
+    }
+
     /// Decodes a packet. It mostly gives 4096 samples for each channel.
-    pub fn decode(&self, packet: &[u8]) -> Result<Frame> {
+    pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
         let mut bits = BitReader::new(packet);
-        let mut channels: Vec<Vec<i32>> = Vec::with_capacity(self.speakers.len());
-        while channels.len() < self.speakers.len() {
+        let mut channels: Vec<Vec<i32>> = Vec::with_capacity(self.stored.len());
+        while channels.len() < self.stored.len() {
             match bits.bits(3)? {
                 // One channel, also when it is for low frequencies
                 0 | 3 => self.read_channels::<1>(&mut bits, &mut channels)?,
@@ -126,10 +134,10 @@ impl Decoder {
             }
         }
         let size = channels[0].len();
-        if channels.len() != self.speakers.len() || channels.iter().any(|c| c.len() != size) {
+        if channels.len() != self.stored.len() || channels.iter().any(|c| c.len() != size) {
             return Err(DAMAGED);
         }
-        Ok(Frame::from_whole(self.sample_rate, self.speakers, &channels, self.depth))
+        Ok(Frame::from_whole(self.sample_rate, self.stored, &channels, self.depth))
     }
 
     /// Reads one channel or a pair.

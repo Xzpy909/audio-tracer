@@ -10,6 +10,7 @@ use crate::error::{DecodeError, Result};
 use std::f64::consts::PI;
 
 /// The codes that a stream needs.
+#[derive(Clone, Debug)]
 pub(crate) struct Books {
     scales: Codes<u16>,
     gains: Codes<u16>,
@@ -28,7 +29,7 @@ impl Books {
 }
 
 /// A channel of a block.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Channel {
     /// Whether the block has anything for it.
     pub is_coded: bool,

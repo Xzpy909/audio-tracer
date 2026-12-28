@@ -1,16 +1,15 @@
 //! TTA, also known as True Audio.
 //!
-//! [`TtaFile`] finds the packets of a `.tta` file. For Matroska, a demuxer gives the packets, and
-//! the start of a TTA file as the settings.
+//! [`TtaFile`] plays a whole file. For Matroska, a demuxer gives the packets for [`Decoder`], and the
+//! start of a TTA file as the settings.
 //!
 //! Nothing is lost: the samples are the same as before they were compressed.
 //!
 //! ```no_run
 //! let file = std::fs::read("moonforge.tta")?;
 //! let tta = audio_tracer::tta::TtaFile::new(&file)?;
-//! let decoder = tta.decoder()?;
-//! for packet in tta.packets() {
-//!     let frame = decoder.decode(packet?)?;
+//! for frame in tta.frames() {
+//!     let frame = frame?;
 //!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -84,6 +83,7 @@ impl Header {
 pub struct TtaFile<'a> {
     head: &'a [u8],
     header: Header,
+    speakers: Vec<Speaker>,
     /// The size of each packet, as 4 bytes.
     sizes: &'a [u8],
     data: &'a [u8],
@@ -103,12 +103,18 @@ impl<'a> TtaFile<'a> {
         if crc32(sizes) != u32::from_le_bytes(*check) {
             return Err(DecodeError::Invalid("the list of packets in a TTA file is damaged"));
         }
-        Ok(TtaFile { head, header, sizes, data })
+        let speakers = Speaker::usual(header.channels);
+        Ok(TtaFile { head, header, speakers, sizes, data })
     }
 
     /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
         self.header.sample_rate
+    }
+
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
     }
 
     /// The number of samples in each channel.
@@ -119,6 +125,23 @@ impl<'a> TtaFile<'a> {
     /// Whether there are no samples.
     pub fn is_empty(&self) -> bool {
         self.header.length == 0
+    }
+
+    /// Decodes all packets. After a damaged one, it goes on with the next.
+    ///
+    /// If the file has a password, there is only an error. Such a file needs
+    /// [`decoder_with_password`](Self::decoder_with_password) and [`packets`](Self::packets).
+    pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
+        let (mut decoder, error) = match self.decoder() {
+            Ok(decoder) => (Some(decoder), None),
+            Err(error) => (None, Some(Err(error))),
+        };
+        let packets = self.packets();
+        let frames = packets.map_while(move |packet| {
+            let decoder = decoder.as_mut()?;
+            Some(packet.and_then(|packet| decoder.decode(packet)))
+        });
+        error.into_iter().chain(frames)
     }
 
     /// Makes a decoder for the packets.
@@ -134,7 +157,7 @@ impl<'a> TtaFile<'a> {
     /// The packets. Each one has about 1.04 seconds of sound, and none needs the one before.
     ///
     /// If the file is cut off, the first missing packet gives an error, and it is the last one.
-    pub fn packets(&self) -> impl Iterator<Item = Result<&'a [u8]>> {
+    pub fn packets(&self) -> impl Iterator<Item = Result<&'a [u8]>> + use<'a> {
         let mut rest = Some(self.data);
         self.sizes.chunks_exact(4).map_while(move |size| {
             let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
@@ -183,8 +206,13 @@ impl Decoder {
         self.header.sample_rate
     }
 
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
+    }
+
     /// Decodes a packet.
-    pub fn decode(&self, packet: &[u8]) -> Result<Frame> {
+    pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
         let (data, check) = packet.split_last_chunk().ok_or(DAMAGED)?;
         if crc32(data) != u32::from_le_bytes(*check) {
             return Err(DAMAGED);

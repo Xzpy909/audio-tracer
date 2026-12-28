@@ -37,7 +37,7 @@ fn alac_packets(mut file: &[u8]) -> Vec<&[u8]> {
 fn decode_alac(file: &[u8]) -> Results {
     let packets = alac_packets(file);
     match packets.first().map(|settings| alac::Decoder::new(settings)) {
-        Some(Ok(decoder)) => packets[1..].iter().map(|packet| decoder.decode(packet)).collect(),
+        Some(Ok(mut decoder)) => packets[1..].iter().map(|packet| decoder.decode(packet)).collect(),
         Some(Err(error)) => vec![Err(error)],
         None => Vec::new(),
     }
@@ -64,16 +64,11 @@ fn decode_dts(file: &[u8]) -> Results {
 }
 
 fn decode_ogg(file: &[u8]) -> Results {
-    vorbis::OggFile::new(file).map_or_else(|error| vec![Err(error)], Iterator::collect)
+    vorbis::OggFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_tta(file: &[u8]) -> Results {
-    let decode = || {
-        let file = tta::TtaFile::new(file)?;
-        let decoder = file.decoder()?;
-        Ok(file.packets().map(|packet| decoder.decode(packet?)).collect())
-    };
-    decode().unwrap_or_else(|error| vec![Err(error)])
+    tta::TtaFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_wavpack(file: &[u8]) -> Results {
@@ -100,22 +95,22 @@ fn decode_ape(file: &[u8]) -> Results {
 }
 
 fn decode_wav(file: &[u8]) -> Results {
-    let decode = || Ok(wav::WavFile::new(file)?.frames()?.collect());
+    let decode = || Ok(wav::WavFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
 fn decode_aiff(file: &[u8]) -> Results {
-    let decode = || Ok(aiff::AiffFile::new(file)?.frames()?.collect());
+    let decode = || Ok(aiff::AiffFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
 fn decode_au(file: &[u8]) -> Results {
-    let decode = || Ok(au::AuFile::new(file)?.frames()?.collect());
+    let decode = || Ok(au::AuFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
 fn decode_caf(file: &[u8]) -> Results {
-    let decode = || Ok(caf::CafFile::new(file)?.frames()?.collect());
+    let decode = || Ok(caf::CafFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
@@ -396,7 +391,7 @@ fn caf_with_alac() {
     check(decode_caf(data!("random-stereo.caf")), data!("random-stereo.caf.f32"), 0.0);
     let file = caf::CafFile::new(data!("random-stereo.caf")).unwrap();
     assert_eq!(file.codec(), b"alac");
-    let decoder = alac::Decoder::new(file.settings()).unwrap();
+    let mut decoder = alac::Decoder::new(file.settings()).unwrap();
     let packets: Vec<_> = file.packets().map(Result::unwrap).collect();
     assert_eq!(packets.len(), 1);
     assert_eq!(decoder.decode(packets[0]).unwrap().sample_rate(), file.sample_rate());
@@ -464,10 +459,11 @@ fn wav() {
 #[test]
 fn uncompressed_frames_are_the_same_as_in_the_decoder() {
     let file = wav::WavFile::new(data!("random-stereo.w64")).unwrap();
-    let frames: Vec<_> = file.frames().unwrap().map(Result::unwrap).collect();
+    let frames: Vec<_> = file.frames().map(Result::unwrap).collect();
     assert!(frames[..frames.len() - 1].iter().all(|frame| frame.len() == 4096));
     let samples: Vec<f32> = frames.iter().flat_map(Frame::to_interleaved).collect();
-    assert_eq!(samples, file.decoder().unwrap().decode(file.data()).to_interleaved());
+    let frame = file.decoder().unwrap().decode(file.data()).unwrap();
+    assert_eq!(samples, frame.to_interleaved());
 }
 
 #[test]
@@ -508,7 +504,7 @@ fn adpcm_length() {
         let length = (b"fact", &length[..]);
         for parts in [[length, sound], [sound, length]] {
             let file = adpcm_wav(0x11, 1, 12, &parts);
-            assert_eq!(wav::WavFile::new(&file).unwrap().len(), expected);
+            assert_eq!(wav::WavFile::new(&file).unwrap().len(), expected as u64);
             assert_eq!(total(&decode_wav(&file)), expected);
         }
     }
@@ -535,7 +531,7 @@ fn adpcm_with_many_channels() {
             channel.extend(bytes);
         }
     }
-    let format = |block| adpcm::Format::Ima { block, bits: 4 };
+    let format = |block| adpcm::Format::ima(block, 4);
     let speakers = [Speaker::Unknown; 6];
     let mut decoder = adpcm::Decoder::new(format(216), 48000, &speakers).unwrap();
     let frame = decoder.decode(&packet).unwrap();
@@ -557,18 +553,19 @@ fn adpcm_goes_on_after_a_damaged_packet() {
 fn adpcm_that_does_not_exist() {
     use adpcm::{Decoder, Format};
     let stereo = [Speaker::FrontLeft, Speaker::FrontRight];
-    let microsoft = |block| Format::Microsoft { block, more_factors: Vec::new() };
+    let microsoft = |block| Format::microsoft(block, Vec::new());
     for (format, speakers) in [
         (microsoft(13), &stereo[..]),
         (microsoft(256), &[Speaker::Unknown; 3]),
-        (Format::Ima { block: 7, bits: 4 }, &stereo),
-        (Format::Ima { block: 256, bits: 5 }, &stereo),
+        (Format::ima(7, 4), &stereo),
+        (Format::ima(256, 5), &stereo),
         (Format::Apple, &[]),
     ] {
         assert!(Decoder::new(format, 48000, speakers).is_err());
     }
     let file = wav::WavFile::new(data!("random-stereo-ms.wav")).unwrap();
-    assert!(file.decoder().is_err());
+    assert!(file.decoder().is_none());
+    assert!(file.format().is_none());
     assert_eq!(file.adpcm_decoder().unwrap().samples(), 244);
 }
 
@@ -841,6 +838,99 @@ impl Random {
     }
 }
 
+#[test]
+fn files_name_the_speakers_in_the_order_of_their_frames() {
+    let caf = caf::CafFile::new(data!("random-5.1.caf")).unwrap();
+    assert_ne!(caf.speakers(), caf.stored_speakers());
+    let wav = wav::WavFile::new(data!("random-stereo.w64")).unwrap();
+    let ape = ape::ApeFile::new(data!("random-5.1.ape")).unwrap();
+    let tta = tta::TtaFile::new(data!("random-7.1.tta")).unwrap();
+    let mpc = musepack::MpcFile::new(data!("random-7.mpc")).unwrap();
+    let dsd = dsd::DsdFile::new(data!("random-dst.dff")).unwrap();
+    let wma = wma::WmaFile::new(data!("random-5.1-pro.wma")).unwrap();
+    let ogg = vorbis::OggFile::new(data!("stereo.ogg")).unwrap();
+    let first = |frame: Option<Result<Frame, DecodeError>>| frame.unwrap().unwrap();
+    for (speakers, sample_rate, frame) in [
+        (caf.speakers(), caf.sample_rate(), first(caf.frames().next())),
+        (wav.speakers(), wav.sample_rate(), first(wav.frames().next())),
+        (ape.speakers(), ape.sample_rate(), first(ape.frames().next())),
+        (tta.speakers(), tta.sample_rate(), first(tta.frames().next())),
+        (mpc.speakers(), mpc.sample_rate(), first(mpc.frames().next())),
+        (dsd.speakers(), dsd.sample_rate(), first(dsd.frames().next())),
+        (wma.speakers(), wma.sample_rate(), first(wma.frames().next())),
+        (ogg.speakers(), ogg.sample_rate(), first(ogg.frames().next())),
+    ] {
+        assert_eq!((speakers, sample_rate), (frame.speakers(), frame.sample_rate()));
+    }
+}
+
+#[test]
+fn ogg_files_can_be_decoded_twice() {
+    let file = vorbis::OggFile::new(data!("stereo.ogg")).unwrap();
+    assert!(file.frames().eq(file.frames()));
+}
+
+#[test]
+fn what_can_not_be_decoded_gives_one_error() {
+    let mut file = data!("random-5.1.caf").to_vec();
+    let codec = file.windows(4).position(|four| four == b"lpcm").unwrap();
+    file[codec..][..4].copy_from_slice(b"aac ");
+    let frames = decode_caf(&file);
+    assert!(matches!(frames[..], [Err(DecodeError::Unsupported(_))]));
+
+    // A file with a password
+    let mut file = data!("random-stereo.tta").to_vec();
+    file[4] = 2;
+    repair_tta(&mut file);
+    let frames = decode_tta(&file);
+    assert!(matches!(frames[..], [Err(DecodeError::Unsupported(_))]));
+}
+
+#[test]
+fn adpcm_starts_again_after_a_reset() {
+    let speakers = [Speaker::FrontCenter];
+    let mut decoder = adpcm::Decoder::new(adpcm::Format::Apple, 48000, &speakers).unwrap();
+    // The second packet only has the upper bits of the last sample.
+    let mut packets = [[0x19; 34], [0x11; 34]];
+    packets[0][..2].copy_from_slice(&[0x10, 40]);
+    let first = decoder.decode(&packets[0]).unwrap();
+    let last = (first.channels()[0][63] * 32768.0) as i16;
+    packets[1][..2].copy_from_slice(&(last & !0x7f).to_be_bytes());
+    let after_another = decoder.decode(&packets[1]).unwrap();
+    decoder.reset();
+    let alone = decoder.decode(&packets[1]).unwrap();
+    assert_ne!(after_another, alone);
+    decoder.reset();
+    assert_eq!(decoder.decode(&packets[1]).unwrap(), alone);
+}
+
+#[test]
+fn wma_with_a_bitrate_that_is_not_possible() {
+    // The numbers for this need more than 32 bits.
+    let mut settings = wma_settings(0x161, 2, 1000, &[0, 0, 0, 0, 7, 0]);
+    settings[8..12].copy_from_slice(&[0xff; 4]);
+    let _ = wma::Decoder::new(&settings).map(|mut decoder| decoder.decode(&[0x55; 1000]));
+}
+
+#[test]
+fn all_decoders_can_be_copied_shown_and_sent() {
+    fn check<T: Clone + std::fmt::Debug + Send + Sync>() {}
+    check::<ac3::Decoder>();
+    check::<adpcm::Decoder>();
+    check::<alac::Decoder>();
+    check::<dts::Decoder>();
+    check::<lpcm::DvdDecoder>();
+    check::<mp1::Decoder>();
+    check::<mp2::Decoder>();
+    check::<audio_tracer::pcm::Decoder>();
+    check::<truehd::Decoder>();
+    check::<tta::Decoder>();
+    check::<vorbis::Decoder>();
+    check::<vorbis::OggFile>();
+    check::<wavpack::Decoder>();
+    check::<wma::Decoder>();
+}
+
 /// How often to damage each file. It takes more with `AUDIO_TRACER_ROUNDS`.
 fn rounds() -> usize {
     std::env::var("AUDIO_TRACER_ROUNDS").map_or(200, |rounds| rounds.parse().unwrap())
@@ -978,7 +1068,7 @@ fn random_packets_do_not_panic() {
         let mut settings = alac_packets(data!("random-stereo.alac"))[0].to_vec();
         let position = random.below(settings.len());
         settings[position] = random.below(256) as u8;
-        if let Ok(decoder) = alac::Decoder::new(&settings) {
+        if let Ok(mut decoder) = alac::Decoder::new(&settings) {
             packet[..3].copy_from_slice(&[0x20, 0, 0]);
             let _ = decoder.decode(&packet);
         }

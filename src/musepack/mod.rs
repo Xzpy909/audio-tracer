@@ -46,6 +46,7 @@ struct Header {
 #[derive(Clone, Debug)]
 pub struct MpcFile<'a> {
     header: Header,
+    speakers: Vec<Speaker>,
     content: Content<'a>,
 }
 
@@ -74,15 +75,19 @@ impl<'a> MpcFile<'a> {
             [b'M', b'P', b'+', version, ..] if version & 15 == 7 => {
                 let data = seven::sort_bytes(file);
                 let (header, frames) = seven::read_header(&data)?;
-                Ok(MpcFile { header, content: Content::Seven { data, frames } })
+                Ok(Self::with(header, Content::Seven { data, frames }))
             }
             [b'M', b'P', b'+', ..] => Err(DecodeError::Unsupported("this version of Musepack")),
             [b'M', b'P', b'C', b'K', rest @ ..] => {
                 let (header, frames, data) = eight::read_header(rest)?;
-                Ok(MpcFile { header, content: Content::Eight { data, frames } })
+                Ok(Self::with(header, Content::Eight { data, frames }))
             }
             _ => Err(DecodeError::Invalid("this is not Musepack")),
         }
+    }
+
+    fn with(header: Header, content: Content<'a>) -> Self {
+        MpcFile { header, speakers: Speaker::usual(header.channels), content }
     }
 
     /// Samples per second.
@@ -90,9 +95,9 @@ impl<'a> MpcFile<'a> {
         self.header.sample_rate
     }
 
-    /// The speakers of the channels.
-    pub fn speakers(&self) -> Vec<Speaker> {
-        Speaker::usual(self.header.channels)
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
     }
 
     /// The number of samples in each channel.
@@ -122,7 +127,7 @@ impl<'a> MpcFile<'a> {
         Frames {
             reader,
             header: self.header,
-            speakers: self.speakers(),
+            speakers: self.speakers.clone(),
             bands: Bands::new(),
             synthesis: Synthesis::new(),
             position: 0,

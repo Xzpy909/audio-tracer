@@ -25,6 +25,14 @@
 //! louder than 1, so they have to be limited before they become whole numbers. [`Frame::to_i16`]
 //! does that.
 //!
+//! There are three kinds of types, which work the same way in all modules:
+//!
+//! - Files, such as [`wav::WavFile`], are read with `new`. They have `sample_rate`, `speakers` and
+//!   `frames`. The speakers have the same order as the channels of the frames.
+//! - Readers, such as [`ac3::Ac3Reader`], give the packets of files that have nothing around them.
+//! - Decoders, such as [`ac3::Decoder`], turn packets into frames with `decode`. If a packet needs the
+//!   one before, `reset` forgets it.
+//!
 //! Damaged data gives a [`DecodeError`], and never a panic. The next packet can be decoded
 //! afterwards.
 

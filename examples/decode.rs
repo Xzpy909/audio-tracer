@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     match &sound[..sound.len().min(8)] {
         [b'O', b'g', b'g', b'S', ..] => {
-            vorbis::OggFile::new(&file)?.for_each(|frame| output.add(frame))
+            vorbis::OggFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [0x0b, 0x77, ..] => {
             let mut decoder = ac3::Decoder::new();
@@ -66,11 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             musepack::MpcFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'T', b'T', b'A', ..] => {
-            let tta = tta::TtaFile::new(&file)?;
-            let decoder = tta.decoder()?;
-            for packet in tta.packets() {
-                output.add(packet.and_then(|packet| decoder.decode(packet)));
-            }
+            tta::TtaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'w', b'v', b'p', b'k', ..] => {
             let mut decoder = wavpack::Decoder::new();
@@ -79,13 +75,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         [b'F', b'O', b'R', b'M', ..] => {
-            aiff::AiffFile::new(&file)?.frames()?.for_each(|frame| output.add(frame));
+            aiff::AiffFile::new(&file)?.frames().for_each(|frame| output.add(frame));
         }
         [b'.', b's', b'n', b'd', ..] | [b'd', b'n', b's', b'.', ..] => {
-            au::AuFile::new(&file)?.frames()?.for_each(|frame| output.add(frame));
+            au::AuFile::new(&file)?.frames().for_each(|frame| output.add(frame));
         }
         [b'c', b'a', b'f', b'f', ..] => {
-            caf::CafFile::new(&file)?.frames()?.for_each(|frame| output.add(frame))
+            caf::CafFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'D', b'S', b'D', b' ', ..] | [b'F', b'R', b'M', b'8', ..] => {
             dsd::DsdFile::new(&file)?.frames().for_each(|frame| output.add(frame))
@@ -93,7 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [0x30, 0x26, 0xb2, 0x75, ..] => {
             wma::WmaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
-        _ => wav::WavFile::new(&file)?.frames()?.for_each(|frame| output.add(frame)),
+        _ => wav::WavFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
     }
     let time = start.elapsed();
 

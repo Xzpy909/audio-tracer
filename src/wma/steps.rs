@@ -12,7 +12,7 @@ pub(crate) struct Coefficients {
 }
 
 /// What a code means.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum Step {
     #[default]
     End,

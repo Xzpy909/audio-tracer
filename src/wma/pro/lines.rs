@@ -8,6 +8,7 @@ use crate::codes::Codes;
 use crate::error::{DecodeError, Result};
 
 /// The codes of the format.
+#[derive(Clone, Debug)]
 pub(crate) struct Books {
     scales: Codes<u16>,
     changes: Codes<u16>,
@@ -127,7 +128,7 @@ fn read_large(bits: &mut BitReader) -> Result<u32> {
 }
 
 /// How loud the bands of a channel are.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Weights {
     /// The last ones that were read, and the size of the block they were for.
     read: Vec<i32>,

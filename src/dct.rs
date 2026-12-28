@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 /// Computes `y[j] = Σ x[k] · cos(π / size · (j + ½) · (k + ½))` for one size.
 ///
 /// It is done with a complex FFT of half the size.
+#[derive(Clone, Debug)]
 pub(crate) struct Dct4 {
     size: usize,
     /// Rotations for before and after the FFT.

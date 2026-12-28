@@ -5,16 +5,23 @@ use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 use crate::ogg::OggReader;
 
-/// Gives the frames of an Ogg file with Vorbis.
+/// An Ogg file with Vorbis in memory.
 ///
 /// If the file has other streams as well, they are left out. If several streams come after each
-/// other, the ones after the first are left out too. After an error it goes on with the next
-/// packet.
+/// other, the ones after the first are left out too.
+#[derive(Clone, Debug)]
 pub struct OggFile<'a> {
+    /// The packets after the settings.
     reader: OggReader<'a>,
     stream: u32,
     decoder: Decoder,
     tags: Tags,
+}
+
+struct Frames<'a> {
+    reader: OggReader<'a>,
+    stream: u32,
+    decoder: Decoder,
     /// How many samples came before, as far as it is known.
     position: Option<u64>,
     /// Frames of the first page. Only its end tells where the sound starts.
@@ -26,6 +33,7 @@ pub struct OggFile<'a> {
 
 /// The tags of a file, such as its title.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Tags {
     /// The program that made the file.
     pub vendor: String,
@@ -85,10 +93,6 @@ impl<'a> OggFile<'a> {
             stream: stream.expect("there are packets of it"),
             decoder: Decoder::new(&packets[0], &packets[2])?,
             tags: Tags::read(&packets[1]),
-            position: None,
-            first: Vec::new(),
-            ready: Vec::new(),
-            ended: false,
         })
     }
 
@@ -98,7 +102,7 @@ impl<'a> OggFile<'a> {
     }
 
     /// The speakers in the order in which the frames have them.
-    pub fn speakers(&self) -> Vec<Speaker> {
+    pub fn speakers(&self) -> &[Speaker] {
         self.decoder.speakers()
     }
 
@@ -107,6 +111,21 @@ impl<'a> OggFile<'a> {
         &self.tags
     }
 
+    /// Decodes the file from the start. After an error it goes on with the next packet.
+    pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
+        Frames {
+            reader: self.reader.clone(),
+            stream: self.stream,
+            decoder: self.decoder.clone(),
+            position: None,
+            first: Vec::new(),
+            ready: Vec::new(),
+            ended: false,
+        }
+    }
+}
+
+impl Frames<'_> {
     /// Uses the position at the end of a page to find where the sound starts and ends.
     fn place(&mut self, mut frame: Frame, end: Option<u64>, last: bool) {
         let length = frame.len() as u64;
@@ -140,7 +159,7 @@ impl<'a> OggFile<'a> {
     }
 }
 
-impl Iterator for OggFile<'_> {
+impl Iterator for Frames<'_> {
     type Item = Result<Frame>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -173,7 +192,8 @@ impl Iterator for OggFile<'_> {
             self.ended = packet.last;
             let result = self.decoder.decode(&packet.data);
             let error = result.as_ref().err().copied();
-            let frame = result.unwrap_or_else(|_| Frame::new(self.sample_rate(), &[], Vec::new()));
+            let frame =
+                result.unwrap_or_else(|_| Frame::new(self.decoder.sample_rate(), &[], Vec::new()));
             self.place(frame, packet.position, packet.last);
             if let Some(error) = error {
                 return Some(Err(error));

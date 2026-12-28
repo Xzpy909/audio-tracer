@@ -12,6 +12,7 @@ use std::f64::consts::PI;
 const MOST: usize = 2 * BANDS;
 
 /// Joins bands with whole numbers.
+#[derive(Clone, Debug)]
 pub(super) struct ExactFilter {
     /// Whether to make twice as many samples as normal. Then the upper half of the sound is empty,
     /// and the lossless part fills it.

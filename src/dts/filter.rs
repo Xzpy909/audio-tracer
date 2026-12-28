@@ -46,6 +46,7 @@ pub(super) trait Filter {
 pub(super) type LowHistory<N> = [N; 8];
 
 /// A filter with floating point.
+#[derive(Clone, Debug)]
 pub(super) struct FloatFilter {
     dct: Dct4,
     exact: Vec<f32>,
@@ -61,7 +62,7 @@ impl FloatFilter {
 }
 
 /// The samples of a channel that the filter still needs.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct History {
     blocks: [[f32; BANDS]; BLOCKS],
     /// Where the newest block is. The older ones come after it.

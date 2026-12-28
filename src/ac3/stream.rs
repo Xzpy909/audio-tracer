@@ -10,6 +10,7 @@ use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 
 /// What goes on from one frame to the next.
+#[derive(Clone, Debug)]
 pub(super) struct Stream {
     transform: Transform,
     overlaps: Vec<Overlap>,

@@ -4,6 +4,7 @@ use super::bits::BitReader;
 use super::codebook::Codebook;
 use crate::error::{DecodeError, Result};
 
+#[derive(Debug)]
 pub(super) struct Residue {
     kind: u32,
     start: usize,

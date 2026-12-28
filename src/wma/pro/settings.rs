@@ -11,6 +11,7 @@ const CRITICAL_BANDS: [usize; 27] = [
 ];
 
 /// What is the same in the whole stream.
+#[derive(Clone, Debug)]
 pub(crate) struct Settings {
     pub layout: Layout,
     /// From the largest block to the smallest one.
@@ -22,6 +23,7 @@ pub(crate) struct Settings {
 }
 
 /// Blocks of one size.
+#[derive(Clone, Debug)]
 pub(crate) struct Size {
     /// Where the bands start and end.
     pub edges: Vec<usize>,

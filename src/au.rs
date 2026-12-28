@@ -3,7 +3,7 @@
 //! ```no_run
 //! let file = std::fs::read("moonforge.au")?;
 //! let au = audio_tracer::au::AuFile::new(&file)?;
-//! for frame in au.frames()? {
+//! for frame in au.frames() {
 //!     let frame = frame?;
 //!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
@@ -56,12 +56,7 @@ impl<'a> AuFile<'a> {
         let data = file.get(start..).ok_or(cut_off)?;
         // Programs that write to a pipe do not know the size.
         let size = if size == 0xffff_ffff { data.len() } else { data.len().min(size as usize) };
-        Ok(AuFile(PcmFile {
-            format: Format { encoding, bytes, big_endian: order == Order::Big },
-            sample_rate,
-            speakers: Speaker::usual(channels),
-            data: &data[..size],
-            adpcm: None,
-        }))
+        let format = Format::new(encoding, bytes, order == Order::Big);
+        PcmFile::new(format, sample_rate, &Speaker::usual(channels), &data[..size]).map(AuFile)
     }
 }
