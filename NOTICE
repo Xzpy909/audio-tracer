@@ -1,3 +1,7 @@
+audio-tracer
+Copyright 2026 xzpy
+Project: https://github.com/Xzpy909/audio-tracer
+
 The table of noise in src/truehd/matrix.rs is from the crate truehd, which is licensed under the
 Apache License, Version 2.0 (see LICENSE-APACHE). Its form was changed. The notice of that crate is:
 
