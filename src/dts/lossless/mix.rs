@@ -99,9 +99,14 @@ fn read_loudness(bits: &mut BitReader) -> Result<(i32, Option<f64>)> {
     } else {
         return Err(DAMAGED);
     };
-    // The step near -3 dB is exactly half of the power.
-    let is_half = decibels == -3.0;
-    let loudness =
-        if is_half { std::f64::consts::FRAC_1_SQRT_2 } else { 10f64.powf(decibels / 20.0) };
-    Ok((sign, Some(loudness)))
+    Ok((sign, Some(from_decibels(decibels))))
+}
+
+/// The step near -3 dB is exactly half of the power.
+pub(super) fn from_decibels(decibels: f64) -> f64 {
+    if decibels == -3.0 {
+        std::f64::consts::FRAC_1_SQRT_2
+    } else {
+        10f64.powf(decibels / 20.0)
+    }
 }

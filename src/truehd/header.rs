@@ -14,6 +14,10 @@ pub(super) struct Format {
     pub parts: usize,
     /// The parts to decode, with a bit for each.
     pub used: u8,
+    /// The parts to decode for objects, or 0 if there are none.
+    pub used_for_objects: u8,
+    /// Whether what is after the parts says where the objects are.
+    pub has_places: bool,
     /// The speakers in the order of the channels. If there are more of these lists, the first one
     /// with the right length counts.
     pub speakers: Vec<Vec<Speaker>>,
@@ -133,7 +137,8 @@ impl Format {
         let flags = bits.bits(16)?;
         bits.skip(32)?;
         let parts = bits.size(4)?;
-        bits.skip(4)?;
+        bits.skip(2)?;
+        let object_uses = bits.bits(2)?;
         let uses = bits.bits(8)? as u8;
         if !(1..=4).contains(&parts) {
             return Err(DecodeError::Invalid("a TrueHD stream has a wrong number of parts"));
@@ -151,6 +156,10 @@ impl Format {
         if last as usize >= parts {
             return Err(DecodeError::Invalid("a TrueHD stream has a wrong number of parts"));
         }
+        // Objects are in the last part, and can need those before it.
+        let has_objects = !is_old && uses >> 7 == 1 && parts == 4;
+        let used_for_objects = if has_objects { 8 | (7 ^ 7 >> object_uses) } else { 0 };
+        let has_places = flags & 0x1000 != 0;
         let speakers = if is_old {
             vec![old_speakers(small)]
         } else {
@@ -163,7 +172,9 @@ impl Format {
             choices.filter(|(used, _)| used.checked_ilog2() == Some(last)).map(|(_, l)| l).collect()
         };
         let (sample_rate, samples) = (base << factor, 40 << factor);
-        Ok((Format { sample_rate, samples, parts, used, speakers }, size))
+        let format =
+            Format { sample_rate, samples, parts, used, used_for_objects, has_places, speakers };
+        Ok((format, size))
     }
 }
 

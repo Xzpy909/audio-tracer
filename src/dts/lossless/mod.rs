@@ -1,5 +1,6 @@
 //! Decodes the lossless sound of DTS-HD.
 
+mod heights;
 mod mix;
 mod samples;
 mod sets;
@@ -88,12 +89,20 @@ pub(super) fn core_rate(data: &[u8], has_speakers: bool) -> Result<u32> {
 }
 
 /// Decodes a frame. `core` is the normal frame of the same packet.
-pub(super) fn decode(data: &[u8], has_speakers: bool, core: Option<&Output>) -> Result<Output> {
+///
+/// If `with_heights` is true, it has the height channels of DTS:X too, if there are some.
+pub(super) fn decode(
+    data: &[u8],
+    has_speakers: bool,
+    with_heights: bool,
+    core: Option<&Output>,
+) -> Result<Output> {
     let header = Header::read(data)?;
     let mut bits = BitReader::new(data);
     bits.skip(8 * header.header_size)?;
     let mut sets = header.read_sets(&mut bits, has_speakers)?;
     let sizes = header.read_sizes(&mut bits, &sets)?;
+    let whole = data;
     let mut data = data.get(bits.position() / 8..).ok_or(DAMAGED)?;
     let mut next: Option<Mix> = None;
     for set in sets.iter_mut().rev() {
@@ -177,6 +186,14 @@ pub(super) fn decode(data: &[u8], has_speakers: bool, core: Option<&Output>) -> 
             if !output.speakers.contains(&back) {
                 output.speakers[first] = back;
             }
+        }
+    }
+    if with_heights {
+        // The next part starts at a multiple of 4 bytes.
+        let start = (whole.len() - data.len()).next_multiple_of(4);
+        if let Some(data) = whole.get(start..) {
+            // Without them, the other channels have all sounds.
+            let _ = heights::add_heights(data, &header, &mut output);
         }
     }
     Ok(output)

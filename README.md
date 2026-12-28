@@ -18,10 +18,11 @@ These formats work:
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
 | AC-3 | Up to 5.1 channels |
-| E-AC-3 | Up to 7.1 channels. Dolby Atmos is played as its 5.1 or 7.1 channels |
+| E-AC-3 | Up to 7.1 channels. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
 | DTS | Up to 6.1 channels, in all four ways to pack it |
-| DTS-HD | Lossless (Master Audio), also with 96 and 192 kHz. DTS:X is played as its normal channels. Other kinds are played as normal DTS |
-| TrueHD, MLP | Up to 7.1 channels and 192 kHz. Dolby Atmos is played as its 5.1 or 7.1 channels |
+| DTS-HD | Lossless (Master Audio), also with 96 and 192 kHz. DTS:X as its normal 7.1 channels, or with its four height channels. Other kinds are played as normal DTS |
+| TrueHD, MLP | Up to 7.1 channels and 192 kHz. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
+| Spatial audio | Turns objects into channels for the speakers there are, with or without some above |
 | ALAC | Up to 7.1 channels and 32 bits, in packets from other containers |
 | WavPack | All that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
 | Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
@@ -68,6 +69,14 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - WMA Professional differs by far less than one step of 16 bits, in 31 real files and 279 random ones.
 - WMA Standard differs by less than one step of 16 bits in 84 files from the encoder of FFmpeg. In 45
   real files, it is also different in the places below.
+- Dolby Atmos was compared with made-up sounds at known places, which the encoder of Dolby turned into
+  TrueHD and E-AC-3. In TrueHD, all checks of the stream for its samples are right, and the objects are
+  the same as before the encoder. In E-AC-3, they have the right loudness and phase. This
+  format only stores a mix and how to take it apart: what is wrong is 25 to 50 dB below an object that
+  sounds alone, but only 5 to 12 dB below each of six objects with noise at once. Places follow the
+  original ones 6 to 12 milliseconds late. Two real files, one for each format, are right too.
+- The renderer plays objects as loud in each speaker as the 5.1 channels that the encoder of Dolby made
+  of them.
 - Noise that AC-3 and E-AC-3 leave to the decoder is different, as it is random.
 
 Damaged files give errors, and never a panic.
@@ -75,7 +84,8 @@ Damaged files give errors, and never a panic.
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1
 and ALAC, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes about 14
-milliseconds. For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
+milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -84,7 +94,11 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - E-AC-3 with enhanced coupling, which gives an error. FFmpeg does not support it either.
 - E-AC-3 leaves out the correction of noise before sudden sounds, and other programs in the same
   stream.
-- The objects of Dolby Atmos and DTS:X.
+- DTS:X with objects: some streams have one to five of them, and there is no public description of
+  that. They are played as their normal 7.1 channels, which have all sounds. So is DTS:X without a
+  lossless part.
+- Atmos in AC-4, and MPEG-H.
+- Sound for headphones: the renderer is for speakers. Programs can make it from the objects.
 - DTS-HD that is not lossless: more channels, higher sample rates and higher bitrates are left out,
   and the normal DTS frame is played. The kind for low bitrates (DTS Express) has no such frame, and
   gives an error.
@@ -107,7 +121,10 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 
 - Vorbis files from its first days can have an old kind of curve and of codes ("floor 0" and
   "residue 0"). FFmpeg cannot make such files.
-- E-AC-3 with Dolby Atmos.
+- The height channels of DTS:X. The only public file has two packets. Its checksums are right, and the
+  sound goes on from one packet to the next without a break, but there was nothing to compare it with.
+- In Dolby Atmos: objects with a size, with limits for the speakers, or that snap to one, as the encoder
+  does not store these. The renderer with speakers above the listener.
 - ADPCM of the IMA with more than two channels in WAV files. FFmpeg and libsndfile do not support it.
 - There were no real files for ALAC with more than two channels or with 32 bits, and for TrueHD with
   more than 48 kHz. They were tested with files from encoders and with random streams.
@@ -194,6 +211,28 @@ for frame in wav.frames() {
 `speakers()` has the same order as the channels of the frames. Files that also give what is stored have
 `stored_speakers()` for the order in there.
 
+For Dolby Atmos, `set_objects(true)` gives frames with objects. A program can place them on its own, or
+use the renderer for the speakers there are:
+
+```rust
+use audio_tracer::objects::Renderer;
+use audio_tracer::truehd::{Decoder, TrueHdReader};
+use audio_tracer::Speaker::*;
+
+let mut decoder = Decoder::new();
+decoder.set_objects(true);
+let mut renderer = Renderer::new(&[FrontLeft, FrontRight, TopFrontLeft, TopFrontRight]);
+for packet in TrueHdReader::new(&file) {
+    let frame = decoder.decode(packet?)?;
+    for object in frame.objects() {
+        // Its samples, and when it goes to which place
+    }
+    let frame = renderer.render(&frame);
+}
+```
+
+For DTS:X, `set_heights(true)` gives the four height channels on their own.
+
 `wma::Decoder` is for WMA packets from other containers.
 `adpcm::Decoder` is for ADPCM packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
@@ -210,6 +249,8 @@ The example `decode` turns all of these files into WAV files:
 cargo run --release --example decode -- input.ac3 output.wav
 ```
 
+With `--room` after it, Atmos and DTS:X are played for 7.1 speakers and four above.
+
 ## Origin
 
 The decoders are new code. How the formats work was learned from these places:
@@ -222,6 +263,11 @@ The decoders are new code. How the formats work was learned from these places:
   and packets from the encoder of FFmpeg for Blu-ray discs
 - ALAC: the description and the decoder that Apple published
 - TrueHD and MLP: the crate `truehd`
+- Dolby Atmos: ETSI TS 103 420 and TS 103 448, by way of the crate `oamd` and the projects OpenJOC and
+  SpatialAudioBridge. That E-AC-3 can have surround channels with another phase, and how to undo it, was
+  found with files from the encoder of Dolby
+- DTS:X: there is no public description. How the height channels are stored was worked out from the bytes
+  of a public file. That each one is also in the channel below it is described in the project LibDTSX
 - WavPack: the source code of WavPack
 - Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
@@ -250,17 +296,20 @@ WMA Professional were found in the same way.
 Two of the small test files, `back-center.dts` and `back-center-lossless.dts`, are the start of
 samples from the project dcadec, which are in the public domain. `random-5.1.ape` and
 `random-32-bit.ape` are from the crate `oxideav-ape`, and were made with the original encoder. The
-others were made for this project.
+files with `objects` in their name were made for this project with the encoder of Dolby, and all others
+without it.
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option.
 
-Some tables and test files are an exception:
+Some parts and test files are an exception:
 
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack` and
   `src/wma/standard`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So are the
   two test files from `oxideav-ape`.
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
-  [Apache License, Version 2.0](LICENSE-APACHE) only. See [NOTICE](NOTICE).
+  [Apache License, Version 2.0](LICENSE-APACHE) only. So are `src/objects/metadata.rs`,
+  `src/objects/renderer.rs`, `src/ac3/objects.rs`, `src/ac3/filter_bank.rs` and
+  `src/ac3/object_tables.rs`. See [NOTICE](NOTICE).

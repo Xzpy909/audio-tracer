@@ -25,6 +25,9 @@ pub(super) struct Part {
     /// Where each channel goes.
     order: [usize; CHANNELS],
     noise: Noise,
+    /// Whether it has objects. Then its samples can have 32 bits, and matrices are stored in another
+    /// way.
+    has_objects: bool,
     /// Which settings can change. Each has a bit.
     can_change: u32,
     has_size: bool,
@@ -63,9 +66,10 @@ struct Filter {
 impl Part {
     /// Reads the settings that come where one can start to decode.
     fn read(bits: &mut BitReader) -> Result<Self> {
-        let has_noise_channels = match bits.bits(14)? {
-            0x31ea => true,
-            0x31eb => false,
+        let (has_noise_channels, has_objects) = match bits.bits(14)? {
+            0x31ea => (true, false),
+            0x31eb => (false, false),
+            0x31ec => (false, true),
             _ => return Err(DecodeError::Invalid("a part of a TrueHD packet has a wrong start")),
         };
         // The time
@@ -105,6 +109,7 @@ impl Part {
             count,
             order,
             noise: Noise { seed, shift, has_channels: has_noise_channels },
+            has_objects,
             can_change: 0xff,
             has_size,
             block: 8,
@@ -129,7 +134,11 @@ impl Part {
             }
         }
         if has_new(bits, 6)? {
-            self.matrices = Matrix::read_all(bits, self.count, self.noise.has_channels)?;
+            if self.has_objects {
+                Matrix::update_all(&mut self.matrices, bits, self.count)?;
+            } else {
+                self.matrices = Matrix::read_all(bits, self.count, self.noise.has_channels)?;
+            }
         }
         if has_new(bits, 5)? {
             for shift in &mut self.shifts[..self.count] {
@@ -156,7 +165,7 @@ impl Part {
             channel.codes = bits.bits(2)?;
             channel.bits = bits.bits(5)?;
             let [first, second] = &channel.filters;
-            if channel.bits > 24
+            if channel.bits > if self.has_objects { 31 } else { 24 }
                 || first.count + second.count > 8
                 || (first.count > 0 && second.count > 0 && first.shift != second.shift)
             {
@@ -238,7 +247,7 @@ pub(super) fn read_part(
             bits.skip(8)?;
         }
         for i in part.first..=part.last {
-            part.channels[i].predict(&mut rows[start..end], i, part.steps[i])?;
+            part.channels[i].predict(&mut rows[start..end], i, part.steps[i], part.has_objects)?;
         }
 
         if is_last {
@@ -249,13 +258,13 @@ pub(super) fn read_part(
                 rows.iter_mut().for_each(|row| row[part.count..].fill(0));
             }
             let (matrices, steps) = (&part.matrices, &part.steps);
-            run_matrices(matrices, rows, start..end, &low_bits, steps, &noise, noise_mask);
+            run_matrices(matrices, rows, start..end, &low_bits, steps, &noise, samples);
             for (row, output) in rows[start..end].iter().zip(&mut output[start..end]) {
                 let channels = row.iter().zip(&part.order).zip(&part.shifts).take(part.count);
                 for ((&sample, &to), &shift) in channels {
-                    // Nothing has more than 24 bits, unless it is damaged.
+                    // Nothing has more than 24 bits, unless it is damaged or an object.
                     let sample = if shift < 0 { sample >> -shift } else { sample << shift };
-                    output[to] = sample << 8 >> 8;
+                    output[to] = if part.has_objects { sample } else { sample << 8 >> 8 };
                 }
             }
         }
@@ -270,6 +279,9 @@ pub(super) fn read_part(
     }
     if is_last {
         *rows = output;
+        if let Some(part) = state.as_mut().filter(|part| part.has_objects) {
+            part.matrices.iter_mut().try_for_each(Matrix::finish_packet)?;
+        }
     }
 
     // At the end of the stream, some samples can be silence that does not belong to it.
@@ -286,14 +298,14 @@ fn read_samples(
     part: &Part,
     bits: &mut BitReader,
     rows: &mut [[i32; CHANNELS]],
-    low_bits: &mut [u16; SAMPLES],
+    low_bits: &mut [u64; SAMPLES],
 ) -> Result<()> {
     /// The settings of a channel in a form that is fast to use.
     #[derive(Clone, Copy, Default)]
     struct Code {
         kind: u32,
         bits: u32,
-        offset: i32,
+        offset: i64,
         step: u32,
     }
     let mut codes = [Code::default(); CHANNELS];
@@ -304,23 +316,25 @@ fn read_samples(
         let bits = channel.bits.checked_sub(step).ok_or(DAMAGED)?;
         // The middle of the values
         let middle = match channel.codes {
-            0 => 1 << bits >> 1,
-            kind => 4 << bits >> kind,
+            0 => 1i64 << bits >> 1,
+            kind => 4i64 << bits >> kind,
         };
-        codes[i] = Code { kind: channel.codes, bits, offset: channel.offset - middle, step };
+        codes[i] =
+            Code { kind: channel.codes, bits, offset: i64::from(channel.offset) - middle, step };
     }
     for (row, low_bits) in rows.iter_mut().zip(low_bits) {
         for (i, matrix) in part.matrices.iter().enumerate() {
-            if matrix.has_low_bit {
-                *low_bits |= (bits.bits(1)? as u16) << i;
+            if matrix.low_bits > 0 {
+                *low_bits |= u64::from(bits.bits(matrix.low_bits)?) << (3 * i);
             }
         }
         for (value, code) in row[channels.clone()].iter_mut().zip(&codes[channels.clone()]) {
             let next = bits.ahead();
             let (size, high) = if code.kind > 0 { read_code(next, code.kind) } else { (0, 0) };
-            let low = (next << size >> 1 >> (63 - code.bits)) as i32;
+            let low = (next << size >> 1 >> (63 - code.bits)) as i64;
             bits.skip((size + code.bits) as usize)?;
-            *value = ((high << code.bits) + low + code.offset) << code.step;
+            let sum = (i64::from(high) << code.bits) + low + code.offset;
+            *value = (sum << code.step) as i32;
         }
     }
     Ok(())
@@ -345,17 +359,23 @@ fn read_code(bits: u64, kind: u32) -> (u32, i32) {
 
 impl Channel {
     /// Adds what is expected from the samples before.
-    fn predict(&mut self, rows: &mut [[i32; CHANNELS]], channel: usize, step: u32) -> Result<()> {
+    fn predict(
+        &mut self,
+        rows: &mut [[i32; CHANNELS]],
+        channel: usize,
+        step: u32,
+        is_wide: bool,
+    ) -> Result<()> {
         let [first, second] = &mut self.filters;
         let shift = if first.count > 0 { first.shift } else { second.shift };
         let mask = -1i64 << step;
+        let range = if is_wide { -(1i64 << 31)..1 << 31 } else { -(1 << 23)..1 << 23 };
         for row in rows {
             let sum = first.sum() + if second.count > 0 { second.sum() } else { 0 };
             let expected = sum >> shift;
             let sample = i64::from(row[channel]) + (expected & mask);
             let error = sample - expected;
-            const RANGE: std::ops::Range<i64> = -(1 << 23)..1 << 23;
-            if !RANGE.contains(&sample) || !RANGE.contains(&error) {
+            if !range.contains(&sample) || !range.contains(&error) {
                 return Err(DAMAGED);
             }
             first.push(sample as i32);

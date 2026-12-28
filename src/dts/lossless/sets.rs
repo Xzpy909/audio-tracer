@@ -147,6 +147,9 @@ impl Header {
                 sets.iter().filter(|set| set.is_in_order).map(|set| set.channels).sum::<usize>();
             let next = bits.position() + 8 * (bits.size(10)? + 1);
             let set = self.read_set(bits, before, has_speakers)?;
+            if !has_speakers && set.channels != 2 {
+                return Err(DecodeError::Unsupported("lossless DTS with channels for no speaker"));
+            }
             if let Some(first) = sets.first() {
                 if set.sample_rate != first.sample_rate || set.bands.len() != first.bands.len() {
                     return Err(DecodeError::Unsupported(
@@ -160,7 +163,9 @@ impl Header {
         Ok(sets)
     }
 
-    fn read_set(&self, bits: &mut BitReader, before: usize, has_speakers: bool) -> Result<Set> {
+    /// Reads the settings of a set, without their size. `before` is how many channels it can be
+    /// mixed into.
+    pub fn read_set(&self, bits: &mut BitReader, before: usize, has_speakers: bool) -> Result<Set> {
         let channels = bits.size(4)? + 1;
         let is_whole = bits.bits(channels as u32)?;
         let depth = bits.bits(5)? + 1;
@@ -220,9 +225,6 @@ impl Header {
         } else {
             if bits.flag()? {
                 return Err(DecodeError::Unsupported("lossless DTS that is mixed for speakers"));
-            }
-            if channels != 2 {
-                return Err(DecodeError::Unsupported("lossless DTS with channels for no speaker"));
             }
             set.speakers = vec![Speaker::FrontLeft, Speaker::FrontRight];
         }

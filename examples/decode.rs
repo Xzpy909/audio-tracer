@@ -1,7 +1,11 @@
 //! Decodes a file and writes a WAV file with floating point samples.
 //!
-//! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
+//! Usage: `decode INPUT [OUTPUT] [--room]`. Without an output, it only shows what is in the file. With
+//! `--room`, the objects of Dolby Atmos and the height channels of DTS:X are played for 7.1 speakers
+//! and four above.
 
+use audio_tracer::objects::Renderer;
+use audio_tracer::Speaker::*;
 use audio_tracer::{
     ac3, aiff, ape, au, caf, dsd, dts, mp1, mp2, musepack, truehd, tta, vorbis, wav, wavpack, wma,
     DecodeError, Frame,
@@ -10,14 +14,33 @@ use std::error::Error;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut arguments = std::env::args().skip(1);
-    let input = arguments.next().ok_or("usage: decode INPUT [OUTPUT]")?;
+    let (options, arguments): (Vec<_>, Vec<_>) =
+        std::env::args().skip(1).partition(|argument| argument == "--room");
+    let has_room = !options.is_empty();
+    let mut arguments = arguments.into_iter();
+    let input = arguments.next().ok_or("usage: decode INPUT [OUTPUT] [--room]")?;
     let file = std::fs::read(input)?;
 
     // Some files start with tags for the title and the like.
     let sound = file.get(tag_size(&file)..).unwrap_or(&[]);
 
     let mut output = Output::default();
+    if has_room {
+        output.renderer = Some(Renderer::new(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            LowFrequency,
+            BackLeft,
+            BackRight,
+            SideLeft,
+            SideRight,
+            TopFrontLeft,
+            TopFrontRight,
+            TopBackLeft,
+            TopBackRight,
+        ]));
+    }
     let start = Instant::now();
     match &sound[..sound.len().min(8)] {
         [b'O', b'g', b'g', b'S', ..] => {
@@ -25,6 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [0x0b, 0x77, ..] => {
             let mut decoder = ac3::Decoder::new();
+            decoder.set_objects(has_room);
             for packet in ac3::Ac3Reader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
@@ -36,6 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         | [0x64, 0x58, ..]
         | b"DTSHDHDR" => {
             let mut decoder = dts::Decoder::new();
+            decoder.set_heights(has_room);
             for packet in dts::DtsReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
@@ -55,6 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [_, _, _, _, 0xf8, 0x72, 0x6f, 0xba | 0xbb] => {
             let mut decoder = truehd::Decoder::new();
+            decoder.set_objects(has_room);
             for packet in truehd::TrueHdReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
@@ -112,6 +138,7 @@ fn tag_size(file: &[u8]) -> usize {
 
 #[derive(Default)]
 struct Output {
+    renderer: Option<Renderer>,
     /// The first frame with sound.
     first: Option<Frame>,
     samples: Vec<f32>,
@@ -125,6 +152,10 @@ impl Output {
         match frame {
             Ok(frame) if frame.is_empty() => {}
             Ok(frame) => {
+                let frame = match &mut self.renderer {
+                    Some(renderer) => renderer.render(&frame),
+                    None => frame,
+                };
                 let first = self.first.get_or_insert_with(|| frame.clone());
                 if (first.sample_rate(), first.speakers())
                     == (frame.sample_rate(), frame.speakers())
