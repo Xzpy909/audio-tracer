@@ -27,7 +27,7 @@ mod filter;
 mod finish;
 mod shape;
 
-use crate::dsd::DsdFilter;
+use crate::dsd::filter::DsdFilter;
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 use block::{Block, Header, LowBits};

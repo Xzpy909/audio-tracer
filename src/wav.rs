@@ -1,4 +1,4 @@
-//! WAV files, also the large ones (RF64 and BW64).
+//! WAV files, also the large ones (RF64, BW64 and W64).
 //!
 //! ```no_run
 //! let file = std::fs::read("moonforge.wav")?;
@@ -10,17 +10,22 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
-use crate::pcm::{Decoder, Encoding, Format};
+use crate::pcm::{Encoding, Format, PcmFile};
+use std::ops::Deref;
 
-/// A WAV file in memory.
+/// A WAV file in memory. All that it can do is in [`PcmFile`].
 #[derive(Clone, Debug)]
-pub struct WavFile<'a> {
-    format: Format,
-    sample_rate: u32,
-    speakers: Vec<Speaker>,
-    data: &'a [u8],
+pub struct WavFile<'a>(PcmFile<'a>);
+
+impl<'a> Deref for WavFile<'a> {
+    type Target = PcmFile<'a>;
+
+    fn deref(&self) -> &PcmFile<'a> {
+        &self.0
+    }
 }
 
 const NO_FORMAT: DecodeError = DecodeError::Invalid("a WAV file does not say what it holds");
@@ -29,59 +34,56 @@ const NO_FORMAT: DecodeError = DecodeError::Invalid("a WAV file does not say wha
 /// channels or 16 bits.
 const SUBFORMAT: [u8; 14] = [0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71];
 
+/// How the names of the parts of a W64 file go on after the first four letters.
+const W64_NAME: [u8; 12] = [0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a];
+/// The same for the first part, which is around all others.
+const W64_START: [u8; 12] = [0x2e, 0x91, 0xcf, 0x11, 0xa5, 0xd6, 0x28, 0xdb, 4, 0xc1, 0, 0];
+
 impl<'a> WavFile<'a> {
     /// Reads the start of a file. If the file is cut off, it has the sound up to there.
     pub fn new(file: &'a [u8]) -> Result<Self> {
-        let big_endian = match (file.get(..4), file.get(8..12)) {
-            (Some(b"RIFF" | b"RF64" | b"BW64"), Some(b"WAVE")) => false,
-            (Some(b"RIFX"), Some(b"WAVE")) => true,
+        let is_w64 = file.get(..4) == Some(b"riff") && file.get(4..16) == Some(&W64_START);
+        let order = match (file.get(..4), file.get(8..12), file.get(24..28)) {
+            (_, _, Some(b"wave")) if is_w64 => Order::Little,
+            (Some(b"RIFF" | b"RF64" | b"BW64"), Some(b"WAVE"), _) => Order::Little,
+            (Some(b"RIFX"), Some(b"WAVE"), _) => Order::Big,
             _ => return Err(DecodeError::Invalid("this is not a WAV file")),
         };
-        let number = |bytes: &[u8]| {
-            let add = |sum, &byte: &u8| sum << 8 | u64::from(byte);
-            if big_endian {
-                bytes.iter().fold(0, add)
-            } else {
-                bytes.iter().rev().fold(0, add)
-            }
+        let (layout, start) = if is_w64 {
+            (Layout { order, name: 16, size: 8, counted: 24, align: 8 }, 40)
+        } else {
+            (Layout { order, name: 4, size: 4, counted: 0, align: 2 }, 12)
         };
-        let mut rest = &file[12..];
         let mut wav = None;
         let mut large_size = None;
-        while let Some((head, after)) = rest.split_at_checked(8) {
-            let mut size = number(&head[4..]);
-            if &head[..4] == b"data" {
-                let mut wav: WavFile = wav.ok_or(NO_FORMAT)?;
-                // Programs that write to a pipe do not know the size.
-                if size == 0xffff_ffff || size == 0 {
-                    size = large_size.unwrap_or(u64::MAX);
-                }
-                let size = usize::try_from(size).unwrap_or(usize::MAX).min(after.len());
-                wav.data = &after[..size];
-                return Ok(wav);
+        for chunk in layout.chunks(file.get(start..).unwrap_or(&[])) {
+            if is_w64 && chunk.name[4..] != W64_NAME {
+                continue;
             }
-            let size = usize::try_from(size).unwrap_or(usize::MAX);
-            let content = after.get(..size).ok_or(NO_FORMAT)?;
-            match &head[..4] {
-                b"fmt " => wav = Some(Self::read_format(content, number, big_endian)?),
-                b"ds64" => {
-                    large_size = content.get(8..16).map(number).filter(|&size| size != 0);
+            match &chunk.name[..4] {
+                b"data" => {
+                    let mut wav: PcmFile = wav.ok_or(NO_FORMAT)?;
+                    // Programs that write to a pipe do not know the size.
+                    let is_unknown = chunk.size <= layout.counted || chunk.size == 0xffff_ffff;
+                    wav.data = if is_unknown {
+                        let size = usize::try_from(large_size.unwrap_or(u64::MAX));
+                        let size = size.unwrap_or(usize::MAX).min(chunk.rest.len());
+                        &chunk.rest[..size]
+                    } else {
+                        chunk.data
+                    };
+                    return Ok(WavFile(wav));
                 }
+                b"fmt " => wav = Some(Self::read_format(chunk.data, order)?),
+                b"ds64" => large_size = order.field(chunk.data, 8, 8).filter(|&size| size != 0),
                 _ => {}
             }
-            // Parts start at an even position.
-            rest = after.get(size + size % 2..).unwrap_or(&[]);
         }
         Err(DecodeError::Invalid("a WAV file has no sound"))
     }
 
-    fn read_format(
-        content: &[u8],
-        number: impl Fn(&[u8]) -> u64,
-        big_endian: bool,
-    ) -> Result<Self> {
-        let field = |start: usize, size: usize| content.get(start..start + size).map(&number);
-        let field = |start, size| field(start, size).ok_or(NO_FORMAT);
+    fn read_format(content: &[u8], order: Order) -> Result<PcmFile<'a>> {
+        let field = |start, size| order.field(content, start, size).ok_or(NO_FORMAT);
         let mut code = field(0, 2)?;
         let channels = field(2, 2)? as usize;
         let sample_rate = field(4, 4)? as u32;
@@ -110,42 +112,7 @@ impl<'a> WavFile<'a> {
             0x2001 => return Err(DecodeError::Unsupported("DTS in a WAV file")),
             _ => return Err(DecodeError::Unsupported("this kind of sound in a WAV file")),
         };
-        let format = Format { encoding, bytes, big_endian };
-        Ok(WavFile { format, sample_rate, speakers, data: &[] })
-    }
-
-    /// How the samples are stored.
-    pub fn format(&self) -> Format {
-        self.format
-    }
-
-    /// Samples per second.
-    pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
-    }
-
-    /// The speakers in the order in which the channels are stored.
-    pub fn speakers(&self) -> &[Speaker] {
-        &self.speakers
-    }
-
-    /// The stored samples.
-    pub fn data(&self) -> &'a [u8] {
-        self.data
-    }
-
-    /// The number of samples in each channel.
-    pub fn len(&self) -> usize {
-        self.data.len() / (self.format.bytes * self.speakers.len())
-    }
-
-    /// Whether there are no samples.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Makes a decoder for the [`data`](Self::data).
-    pub fn decoder(&self) -> Result<Decoder> {
-        Decoder::new(self.format, self.sample_rate, &self.speakers)
+        let format = Format { encoding, bytes, big_endian: order == Order::Big };
+        Ok(PcmFile { format, sample_rate, speakers, data: &[] })
     }
 }

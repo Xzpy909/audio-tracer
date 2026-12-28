@@ -108,6 +108,52 @@ impl Decoder {
     }
 }
 
+/// The uncompressed sound of a file in memory. The modules for the kinds of files make it.
+#[derive(Clone, Debug)]
+pub struct PcmFile<'a> {
+    pub(crate) format: Format,
+    pub(crate) sample_rate: u32,
+    pub(crate) speakers: Vec<Speaker>,
+    pub(crate) data: &'a [u8],
+}
+
+impl<'a> PcmFile<'a> {
+    /// How the samples are stored.
+    pub fn format(&self) -> Format {
+        self.format
+    }
+
+    /// Samples per second.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// The speakers in the order in which the channels are stored.
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
+    }
+
+    /// The stored samples.
+    pub fn data(&self) -> &'a [u8] {
+        self.data
+    }
+
+    /// The number of samples in each channel.
+    pub fn len(&self) -> usize {
+        self.data.len() / (self.format.bytes * self.speakers.len())
+    }
+
+    /// Whether there are no samples.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Makes a decoder for the [`data`](Self::data).
+    pub fn decoder(&self) -> Result<Decoder> {
+        Decoder::new(self.format, self.sample_rate, &self.speakers)
+    }
+}
+
 /// Damaged files can have values that are not numbers.
 fn finite(sample: f32) -> f32 {
     if sample.is_finite() {
