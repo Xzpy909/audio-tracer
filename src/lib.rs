@@ -7,6 +7,7 @@
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`dts`] for DTS, also when it is packed for audio CDs
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
+//! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
 //!
 //! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
@@ -23,6 +24,7 @@ pub mod dts;
 pub mod mp2;
 pub mod ogg;
 pub mod pcm;
+pub mod truehd;
 pub mod vorbis;
 pub mod wav;
 
