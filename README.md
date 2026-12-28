@@ -19,6 +19,9 @@ In development. What works:
 | DTS-HD | Lossless (Master Audio), also with 96 and 192 kHz. DTS:X is played as its normal channels. Other kinds are played as normal DTS |
 | TrueHD, MLP | Up to 7.1 channels and 192 kHz. Dolby Atmos is played as its 5.1 or 7.1 channels |
 | ALAC | Up to 7.1 channels and 32 bits, in packets from other containers |
+| WavPack | All that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
+| Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
+| TTA | Up to 24 bits and any number of channels, also with a password |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
 | Vorbis | In Ogg files or packets from other containers |
 
@@ -26,6 +29,15 @@ The sound was compared with FFmpeg 6.1, in files from its encoders and in random
 every part of a format. Vorbis, WAV and PCM were only compared in files from encoders.
 
 - WAV, PCM and ALAC are identical. ALAC was also compared with the decoder of Apple.
+- TTA is identical, in 3 real files and 240 random ones.
+- WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
+  with FFmpeg in 26 real files. It is identical, apart from rounding of floating point samples in one
+  file by FFmpeg. The checksums of 61 files with DSD are right. The filter for DSD is an own one, so
+  that sound is not identical, but as loud as in FFmpeg.
+- Monkey's Audio has the right checksum in all complete packets of 18 real files, from version 3.80 to
+  13.26, and of 23 small files with made-up sound from the original encoder. In about 500 random
+  streams it is the same as in FFmpeg, apart from the places below and from some with 24 bits that are
+  too loud. These streams came from a generator, as the original encoder was not run for this.
 - TrueHD, MLP and lossless DTS-HD are identical, also in 16 real files. Only the first packet of a
   DTS-HD file can differ, as FFmpeg does not play it without a loss.
 - Vorbis, MP2, AC-3 and DTS differ by less than one step of 16 bits, unless the sound is far too loud.
@@ -35,8 +47,9 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 Damaged files give errors, and never a panic.
 
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS, and
-1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC and 3 in TrueHD. A second
-of lossless DTS-HD with 7.1 channels takes about 14 milliseconds.
+1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC, and 3 in TrueHD and TTA. A
+second of lossless DTS-HD with 7.1 channels takes about 14 milliseconds. For WavPack, it is 4 to 12
+milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the level "insane".
 
 ### Not supported
 
@@ -49,6 +62,8 @@ of lossless DTS-HD with 7.1 channels takes about 14 milliseconds.
   gives an error.
 - Lossless DTS-HD with channels of different sample rates, or with only one low frequency sample for
   128 others. This gives the normal DTS frame.
+- Monkey's Audio before version 3.80, and with floating point samples.
+- WavPack before version 4, and TTA with floating point samples.
 - MP2 with more than two channels, and without a fixed bitrate.
 
 ### Not compared yet
@@ -58,6 +73,8 @@ of lossless DTS-HD with 7.1 channels takes about 14 milliseconds.
 - E-AC-3 with Dolby Atmos.
 - There were no real files for ALAC with more than two channels or with 32 bits, and for TrueHD with
   more than 48 kHz. They were tested with files from encoders and with random streams.
+- For Monkey's Audio, there were no real files from version 3.95 to 3.98. For 32 bits and more than two
+  channels, there were only the small files from the original encoder.
 
 ### Where FFmpeg is different
 
@@ -72,6 +89,10 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
 - DTS: the filter for "perfect reconstruction" is a bit different from the table in the standard, but
   only in the decoder with floating point. The difference is 70 dB below the sound.
 - TrueHD: if some settings change inside a packet, the new ones are used for the whole packet.
+- Monkey's Audio before version 3.90: at the level "fast", three samples are left as they are at the
+  start of a packet and not two. At "extra high", a filter does not cut its samples to 16 bits.
+- Monkey's Audio from version 3.95 on: up to 3.97, "insane" uses the filter of older versions. Four of
+  the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
 
 In lossless DTS-HD it is the other way around: the filter for low frequencies is not the one in the
 standard. Only the one that FFmpeg has gives the sound without a loss, so this decoder has it too.
@@ -90,9 +111,12 @@ for packet in Ac3Reader::new(&file) {
 }
 ```
 
-DTS, MP2 and TrueHD work the same way with `dts::DtsReader`, `mp2::Mp2Reader` and
-`truehd::TrueHdReader`. ALAC comes in MP4 and CAF files, and needs the settings from there. `vorbis::OggFile` gives the frames of an Ogg file, and
-`wav::WavFile` those of a WAV file. For Matroska and MP4, a demuxer gives the packets.
+DTS, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp2::Mp2Reader`,
+`truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`
+and `wav::WavFile` are for whole files. ALAC comes in MP4 and CAF files, and needs the settings from
+there. For Matroska and MP4, a demuxer gives the packets.
+
+A `f32` has room for all of a sample with up to 24 bits. Samples with 32 bits are rounded.
 
 AC-3 and E-AC-3 make loud parts more quiet if the stream asks for it, as most players do.
 `set_compression(false)` turns that off.
@@ -113,27 +137,34 @@ The decoders are new code. How the formats work was learned from these places:
 - MP2: ISO/IEC 11172-3 and 13818-3
 - ALAC: the description and the decoder that Apple published
 - TrueHD and MLP: the crate `truehd`
+- WavPack: the source code of WavPack
+- Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
+  `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
+- TTA: the crate `oxideav-tta`
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. The table of noise for TrueHD is
-from the crate `truehd`.
+from the crate `truehd`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in
+the crate `oxideav-ape`.
 
 The numbers that only lossless DTS-HD needs are not in these crates. They were worked out from the
 sound that FFmpeg decodes: test streams were made for this, and the numbers were calculated from the
 result. Those for joining two bands were then completed with the known values of the format.
 
 Two of the small test files, `back-center.dts` and `back-center-lossless.dts`, are the start of
-samples from the project dcadec, which are in the public domain. The others were made for this
-project.
+samples from the project dcadec, which are in the public domain. `random-5.1.ape` and
+`random-32-bit.ape` are from the crate `oxideav-ape`, and were made with the original encoder. The
+others were made for this project.
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option.
 
-Some tables are an exception:
+Some tables and test files are an exception:
 
-- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts` and `src/mp2` are licensed under the
-  [MIT license of OxideAV](LICENSE-OXIDEAV) only.
+- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts` and `src/mp2`, and the two in
+  `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So are the
+  two test files from `oxideav-ape`.
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
   [Apache License, Version 2.0](LICENSE-APACHE) only. See [NOTICE](NOTICE).

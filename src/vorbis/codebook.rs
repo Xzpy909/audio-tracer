@@ -1,6 +1,6 @@
 //! Codebooks: Huffman codes, and the numbers they stand for.
 
-use super::bits::{length, BitReader};
+use super::bits::{length, read_float, BitReader};
 use crate::error::{DecodeError, Result};
 
 pub(super) struct Codebook {
@@ -62,8 +62,8 @@ impl Codebook {
         let kind = bits.bits(4)?;
         let mut numbers = Vec::new();
         if kind == 1 || kind == 2 {
-            let lowest = bits.float()?;
-            let step = bits.float()?;
+            let lowest = read_float(bits)?;
+            let step = read_float(bits)?;
             let size = bits.bits(4)? + 1;
             let adds_up = bits.flag()?;
             if dimensions == 0 {

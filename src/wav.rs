@@ -88,7 +88,7 @@ impl<'a> WavFile<'a> {
         let block = field(12, 2)? as usize;
         let mut speakers = Speaker::usual(channels);
         if code == 0xfffe {
-            speakers = named_speakers(field(20, 4)?, channels);
+            speakers = Speaker::named(field(20, 4)? as u32, channels);
             code = field(24, 2)?;
             if content.get(26..40) != Some(&SUBFORMAT) {
                 return Err(DecodeError::Unsupported("this kind of sound in a WAV file"));
@@ -148,36 +148,4 @@ impl<'a> WavFile<'a> {
     pub fn decoder(&self) -> Result<Decoder> {
         Decoder::new(self.format, self.sample_rate, &self.speakers)
     }
-}
-
-/// The speakers for the bits of a mask.
-fn named_speakers(mask: u64, channels: usize) -> Vec<Speaker> {
-    use Speaker::*;
-    const SPEAKERS: [Speaker; 18] = [
-        FrontLeft,
-        FrontRight,
-        FrontCenter,
-        LowFrequency,
-        BackLeft,
-        BackRight,
-        FrontLeftOfCenter,
-        FrontRightOfCenter,
-        BackCenter,
-        SideLeft,
-        SideRight,
-        TopCenter,
-        TopFrontLeft,
-        TopFrontCenter,
-        TopFrontRight,
-        TopBackLeft,
-        TopBackCenter,
-        TopBackRight,
-    ];
-    if mask == 0 {
-        return Speaker::usual(channels);
-    }
-    let named = SPEAKERS.iter().enumerate().filter(|(i, _)| mask >> i & 1 == 1);
-    let mut speakers: Vec<_> = named.map(|(_, &speaker)| speaker).take(channels).collect();
-    speakers.resize(channels, Unknown);
-    speakers
 }
