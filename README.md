@@ -7,7 +7,7 @@ aac-tracer, mp3-tracer, opus-tracer and flac-tracer.
 
 ## Status
 
-In development. What works:
+These formats work:
 
 | Format | What is supported |
 | --- | --- |
@@ -175,10 +175,26 @@ for packet in Ac3Reader::new(&file) {
 ```
 
 DTS, MP1, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp1::Mp1Reader`,
-`mp2::Mp2Reader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`,
-`ape::ApeFile`, `tta::TtaFile`,
-`dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and
-`wma::WmaFile` are for whole files. `wma::Decoder` is for WMA packets from other containers.
+`mp2::Mp2Reader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
+
+`vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`,
+`au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work
+like this:
+
+```rust
+use audio_tracer::wav::WavFile;
+
+let wav = WavFile::new(&file)?;
+println!("{} Hz, {:?}", wav.sample_rate(), wav.speakers());
+for frame in wav.frames() {
+    let samples = frame?.to_interleaved();
+}
+```
+
+`speakers()` has the same order as the channels of the frames. Files that also give what is stored have
+`stored_speakers()` for the order in there.
+
+`wma::Decoder` is for WMA packets from other containers.
 `adpcm::Decoder` is for ADPCM packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
@@ -211,7 +227,9 @@ The decoders are new code. How the formats work was learned from these places:
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
 - Musepack: the crates `oxideav-musepack` and `musepack-rs`
-- WMA Standard: the crate `oxideav-wma`, compared with FFmpeg
+- WMA Standard: the crate `oxideav-wma`, compared with FFmpeg. That crate says that its tables of numbers
+  were extracted from the data of Microsoft's own decoder for WMA Standard. The tables here are from
+  that crate, so they come from there too
 - WMA Professional and Lossless: there is no public description. What is known about them comes mostly
   from the decoders of FFmpeg. This is new code, and the source code of FFmpeg was not looked at for it
 - ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
@@ -220,9 +238,9 @@ The decoders are new code. How the formats work was learned from these places:
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack and WMA Standard
-are from the crates `oxideav-musepack` and `oxideav-wma`. The table of noise for TrueHD is
-from the crate `truehd`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in
-the crate `oxideav-ape`.
+are from the crates `oxideav-musepack` and `oxideav-wma`, see above for where the second one has them
+from. The table of noise for TrueHD is from the crate `truehd`. The two tables in `src/ape/bits.rs` come
+from Monkey's Audio, and are also in the crate `oxideav-ape`.
 
 The numbers that only lossless DTS-HD needs are not in these crates. They were worked out from the
 sound that FFmpeg decodes: test streams were made for this, and the numbers were calculated from the
