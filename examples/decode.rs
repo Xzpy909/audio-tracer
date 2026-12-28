@@ -2,7 +2,7 @@
 //!
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
-use audio_tracer::{ac3, vorbis, wav, DecodeError, Frame};
+use audio_tracer::{ac3, dts, vorbis, wav, DecodeError, Frame};
 use std::error::Error;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         [0x0b, 0x77, ..] => {
             let mut decoder = ac3::Decoder::new();
             for packet in ac3::Ac3Reader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
+        [0x7f, 0xfe, ..]
+        | [0xfe, 0x7f, ..]
+        | [0x1f, 0xff, ..]
+        | [0xff, 0x1f, ..]
+        | [0x64, 0x58, ..] => {
+            let mut decoder = dts::Decoder::new();
+            for packet in dts::DtsReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
         }
