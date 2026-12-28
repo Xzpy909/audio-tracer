@@ -67,7 +67,7 @@ mod tests {
         // 0, 10, 110 and so on. The last one, with only ones, does not exist.
         let codes = Codes::new((1..=20).map(|length| (length, length)));
         for length in 1..=20 {
-            let data = (!0u32 << (33 - length)).to_be_bytes();
+            let data = ((!0u64 << (33 - length)) as u32).to_be_bytes();
             let mut bits = BitReader::new(&data);
             assert_eq!(codes.read(&mut bits).unwrap(), length);
             assert_eq!(bits.position(), length as usize);

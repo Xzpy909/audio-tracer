@@ -112,10 +112,10 @@ impl<'a> MpcFile<'a> {
     pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + '_ {
         let reader = match &self.content {
             Content::Seven { data, frames } => {
-                Reader::Seven(seven::Reader::new(data, self.header, *frames))
+                Reader::Seven(Box::new(seven::Reader::new(data, self.header, *frames)))
             }
             Content::Eight { data, frames } => {
-                Reader::Eight(eight::Reader::new(data, self.header, *frames))
+                Reader::Eight(Box::new(eight::Reader::new(data, self.header, *frames)))
             }
         };
         let start = DELAY + self.header.silence;
@@ -133,8 +133,8 @@ impl<'a> MpcFile<'a> {
 }
 
 enum Reader<'a> {
-    Seven(seven::Reader<'a>),
-    Eight(eight::Reader<'a>),
+    Seven(Box<seven::Reader<'a>>),
+    Eight(Box<eight::Reader<'a>>),
 }
 
 struct Frames<'a> {
