@@ -324,6 +324,9 @@ without it.
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option.
 
+If you pass on audio-tracer or a program that contains it, please give credit: keep the copyright line
+and the text of the license that you chose. With the Apache License, [NOTICE](NOTICE) belongs to it too.
+
 Some parts and test files are an exception:
 
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2` and `src/musepack`, and
