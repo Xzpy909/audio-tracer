@@ -3,7 +3,7 @@
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
 use audio_tracer::{
-    ac3, aiff, alac, ape, au, caf, dsd, dts, mp2, ogg, truehd, tta, vorbis, wav, wavpack,
+    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, mp2, ogg, truehd, tta, vorbis, wav, wavpack,
     DecodeError, Frame, Speaker,
 };
 
@@ -95,19 +95,18 @@ fn decode_ape(file: &[u8]) -> Results {
 }
 
 fn decode_wav(file: &[u8]) -> Results {
-    let decode = || {
-        let file = wav::WavFile::new(file)?;
-        Ok(file.decoder()?.decode(file.data()))
-    };
-    vec![decode()]
+    let decode = || Ok(wav::WavFile::new(file)?.frames()?.collect());
+    decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
 fn decode_aiff(file: &[u8]) -> Results {
-    vec![aiff::AiffFile::new(file).and_then(|file| Ok(file.decoder()?.decode(file.data())))]
+    let decode = || Ok(aiff::AiffFile::new(file)?.frames()?.collect());
+    decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
 fn decode_au(file: &[u8]) -> Results {
-    vec![au::AuFile::new(file).and_then(|file| Ok(file.decoder()?.decode(file.data())))]
+    let decode = || Ok(au::AuFile::new(file)?.frames()?.collect());
+    decode().unwrap_or_else(|error| vec![Err(error)])
 }
 
 fn decode_caf(file: &[u8]) -> Results {
@@ -120,7 +119,7 @@ fn decode_dsd(file: &[u8]) -> Results {
 }
 
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 54] = [
+const FILES: [(Decode, &[u8]); 59] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -173,6 +172,11 @@ const FILES: [(Decode, &[u8]); 54] = [
     (decode_caf, data!("random-stereo.caf")),
     (decode_caf, data!("random-5.1.caf")),
     (decode_wav, data!("random-stereo.w64")),
+    (decode_wav, data!("random-stereo-ms.wav")),
+    (decode_wav, data!("random-stereo-ima.wav")),
+    (decode_wav, data!("random-3-bit-ima.wav")),
+    (decode_aiff, data!("random-stereo-ima.aiff")),
+    (decode_caf, data!("random-stereo-ima.caf")),
     (decode_dsd, data!("random.dsf")),
     (decode_dsd, data!("random-dst.dff")),
 ];
@@ -420,6 +424,117 @@ fn wav() {
     assert_eq!(frame.speakers(), [Speaker::FrontLeft, Speaker::FrontRight]);
     assert_eq!(frame.channels(), [[0.0, -1.0], [0.5, 32767.0 / 32768.0]]);
     assert_eq!(frame.to_i16(), samples);
+}
+
+#[test]
+fn uncompressed_frames_are_the_same_as_in_the_decoder() {
+    let file = wav::WavFile::new(data!("random-stereo.w64")).unwrap();
+    let frames: Vec<_> = file.frames().unwrap().map(Result::unwrap).collect();
+    assert!(frames[..frames.len() - 1].iter().all(|frame| frame.len() == 4096));
+    let samples: Vec<f32> = frames.iter().flat_map(Frame::to_interleaved).collect();
+    assert_eq!(samples, file.decoder().unwrap().decode(file.data()).to_interleaved());
+}
+
+#[test]
+fn adpcm() {
+    check(decode_wav(data!("random-stereo-ms.wav")), data!("random-stereo-ms.wav.f32"), 0.0);
+    // This comparison is with libsndfile, as FFmpeg rounds in another way.
+    check(decode_wav(data!("random-stereo-ima.wav")), data!("random-stereo-ima.wav.f32"), 0.0);
+    check(decode_wav(data!("random-3-bit-ima.wav")), data!("random-3-bit-ima.wav.f32"), 0.005);
+    check(decode_aiff(data!("random-stereo-ima.aiff")), data!("random-stereo-ima.aiff.f32"), 0.0);
+    check(decode_caf(data!("random-stereo-ima.caf")), data!("random-stereo-ima.caf.f32"), 0.0);
+}
+
+/// A WAV file with ADPCM. The numbers are the code of the format and the size of a packet.
+fn adpcm_wav(code: u16, channels: u16, block: u16, parts: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0".to_vec();
+    file.extend([code, channels].iter().flat_map(|number| number.to_le_bytes()));
+    file.extend([22050u32, 11025].iter().flat_map(|number| number.to_le_bytes()));
+    file.extend([block, 4].iter().flat_map(|number| number.to_le_bytes()));
+    for (name, data) in parts {
+        file.extend(*name);
+        file.extend((data.len() as u32).to_le_bytes());
+        file.extend(*data);
+    }
+    file
+}
+
+fn total(frames: &Results) -> usize {
+    frames.iter().map(|frame| frame.as_ref().unwrap().len()).sum()
+}
+
+#[test]
+fn adpcm_length() {
+    // Two packets with 17 samples, and one with 9
+    let data = [0; 32];
+    let sound = (b"data", &data[..]);
+    for (length, expected) in [(43, 43), (30, 30), (26, 43), (44, 43), (0, 43)] {
+        let length = u32::to_le_bytes(length);
+        let length = (b"fact", &length[..]);
+        for parts in [[length, sound], [sound, length]] {
+            let file = adpcm_wav(0x11, 1, 12, &parts);
+            assert_eq!(wav::WavFile::new(&file).unwrap().len(), expected);
+            assert_eq!(total(&decode_wav(&file)), expected);
+        }
+    }
+    // What is left at the end is too small for a sample.
+    let file = adpcm_wav(0x11, 1, 12, &[(b"data", &data[..26])]);
+    assert_eq!(total(&decode_wav(&file)), 34);
+    // The packets for the Xbox have 65 samples, but the last one does not count.
+    let file = adpcm_wav(0x69, 2, 72, &[(b"data", &[0; 144])]);
+    assert_eq!(total(&decode_wav(&file)), 128);
+}
+
+#[test]
+fn adpcm_with_many_channels() {
+    let mut random = Random(5);
+    let mut mono = vec![Vec::new(); 6];
+    let mut packet = Vec::new();
+    for part in 0..9 {
+        for channel in &mut mono {
+            let mut bytes: Vec<u8> = (0..4).map(|_| random.below(256) as u8).collect();
+            if part == 0 {
+                bytes[2] = random.below(89) as u8;
+            }
+            packet.extend(&bytes);
+            channel.extend(bytes);
+        }
+    }
+    let format = |block| adpcm::Format::Ima { block, bits: 4 };
+    let speakers = [Speaker::Unknown; 6];
+    let mut decoder = adpcm::Decoder::new(format(216), 48000, &speakers).unwrap();
+    let frame = decoder.decode(&packet).unwrap();
+    for (channel, packet) in frame.channels().iter().zip(&mono) {
+        let mut decoder = adpcm::Decoder::new(format(36), 48000, &speakers[..1]).unwrap();
+        assert_eq!(decoder.decode(packet).unwrap().channels()[0], *channel);
+    }
+}
+
+#[test]
+fn adpcm_goes_on_after_a_damaged_packet() {
+    let mut data = [0; 36];
+    data[14] = 89;
+    let frames = decode_wav(&adpcm_wav(0x11, 1, 12, &[(b"data", &data)]));
+    assert_eq!(frames.iter().map(Result::is_ok).collect::<Vec<_>>(), [true, false, true]);
+}
+
+#[test]
+fn adpcm_that_does_not_exist() {
+    use adpcm::{Decoder, Format};
+    let stereo = [Speaker::FrontLeft, Speaker::FrontRight];
+    let microsoft = |block| Format::Microsoft { block, more_factors: Vec::new() };
+    for (format, speakers) in [
+        (microsoft(13), &stereo[..]),
+        (microsoft(256), &[Speaker::Unknown; 3]),
+        (Format::Ima { block: 7, bits: 4 }, &stereo),
+        (Format::Ima { block: 256, bits: 5 }, &stereo),
+        (Format::Apple, &[]),
+    ] {
+        assert!(Decoder::new(format, 48000, speakers).is_err());
+    }
+    let file = wav::WavFile::new(data!("random-stereo-ms.wav")).unwrap();
+    assert!(file.decoder().is_err());
+    assert_eq!(file.adpcm_decoder().unwrap().samples(), 244);
 }
 
 /// How loud a tone is.
