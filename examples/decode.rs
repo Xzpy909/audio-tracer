@@ -2,7 +2,7 @@
 //!
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
-use audio_tracer::{ac3, dts, vorbis, wav, DecodeError, Frame};
+use audio_tracer::{ac3, dts, mp2, truehd, vorbis, wav, DecodeError, Frame};
 use std::error::Error;
 use std::time::{Duration, Instant};
 
@@ -13,8 +13,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut output = Output::default();
     let start = Instant::now();
-    match &file[..file.len().min(4)] {
-        b"OggS" => vorbis::OggFile::new(&file)?.for_each(|frame| output.add(frame)),
+    match &file[..file.len().min(8)] {
+        [b'O', b'g', b'g', b'S', ..] => {
+            vorbis::OggFile::new(&file)?.for_each(|frame| output.add(frame))
+        }
         [0x0b, 0x77, ..] => {
             let mut decoder = ac3::Decoder::new();
             for packet in ac3::Ac3Reader::new(&file) {
@@ -25,9 +27,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         | [0xfe, 0x7f, ..]
         | [0x1f, 0xff, ..]
         | [0xff, 0x1f, ..]
-        | [0x64, 0x58, ..] => {
+        | [0x64, 0x58, ..]
+        | b"DTSHDHDR" => {
             let mut decoder = dts::Decoder::new();
             for packet in dts::DtsReader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
+        // For the layers I and III, the bits after the first 13 are others.
+        [0xff, 0xf4 | 0xf5 | 0xfc | 0xfd, ..] => {
+            let mut decoder = mp2::Decoder::new();
+            for packet in mp2::Mp2Reader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
+        [_, _, _, _, 0xf8, 0x72, 0x6f, 0xba | 0xbb] => {
+            let mut decoder = truehd::Decoder::new();
+            for packet in truehd::TrueHdReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
         }

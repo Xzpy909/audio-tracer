@@ -1,7 +1,11 @@
 # Data must not be changed by line ending conversion.
 *.ac3 binary
+*.alac binary
 *.bin binary
 *.dts binary
 *.eac3 binary
 *.f32 binary
+*.mlp binary
+*.mp2 binary
 *.ogg binary
+*.thd binary

@@ -2,7 +2,7 @@
 //!
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
-use audio_tracer::{ac3, dts, ogg, vorbis, wav, DecodeError, Frame, Speaker};
+use audio_tracer::{ac3, alac, dts, mp2, ogg, truehd, vorbis, wav, DecodeError, Frame, Speaker};
 
 type Results = Vec<Result<Frame, DecodeError>>;
 type Decode = fn(&[u8]) -> Results;
@@ -10,6 +10,38 @@ type Decode = fn(&[u8]) -> Results;
 fn decode_ac3(file: &[u8]) -> Results {
     let mut decoder = ac3::Decoder::new();
     ac3::Ac3Reader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+/// The packets of the test files for ALAC. Each one has 4 bytes for its size before it, and the
+/// first one is the settings.
+fn alac_packets(mut file: &[u8]) -> Vec<&[u8]> {
+    let mut packets = Vec::new();
+    while let Some((size, rest)) = file.split_first_chunk() {
+        let size = u32::from_le_bytes(*size) as usize;
+        let (packet, rest) = rest.split_at(size.min(rest.len()));
+        packets.push(packet);
+        file = rest;
+    }
+    packets
+}
+
+fn decode_alac(file: &[u8]) -> Results {
+    let packets = alac_packets(file);
+    match packets.first().map(|settings| alac::Decoder::new(settings)) {
+        Some(Ok(decoder)) => packets[1..].iter().map(|packet| decoder.decode(packet)).collect(),
+        Some(Err(error)) => vec![Err(error)],
+        None => Vec::new(),
+    }
+}
+
+fn decode_mp2(file: &[u8]) -> Results {
+    let mut decoder = mp2::Decoder::new();
+    mp2::Mp2Reader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+fn decode_truehd(file: &[u8]) -> Results {
+    let mut decoder = truehd::Decoder::new();
+    truehd::TrueHdReader::new(file).map(|packet| decoder.decode(packet?)).collect()
 }
 
 fn decode_dts(file: &[u8]) -> Results {
@@ -36,7 +68,7 @@ macro_rules! data {
 }
 
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 14] = [
+const FILES: [(Decode, &[u8]); 26] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -51,6 +83,18 @@ const FILES: [(Decode, &[u8]); 14] = [
     (decode_dts, data!("tones.dts")),
     (decode_ogg, data!("stereo.ogg")),
     (decode_ogg, data!("tones.ogg")),
+    (decode_dts, data!("random-lossless.dts")),
+    (decode_dts, data!("random-lossless-96.dts")),
+    (decode_dts, data!("random-lossless-192.dts")),
+    (decode_dts, data!("back-center.dts")),
+    (decode_dts, data!("back-center-lossless.dts")),
+    (decode_alac, data!("random-stereo.alac")),
+    (decode_alac, data!("tones.alac")),
+    (decode_mp2, data!("random-stereo.mp2")),
+    (decode_mp2, data!("random-mono.mp2")),
+    (decode_truehd, data!("random-7.1.thd")),
+    (decode_truehd, data!("random-5.1.mlp")),
+    (decode_truehd, data!("tones.thd")),
 ];
 
 /// Compares with what FFmpeg made. The limit is for the loudest sample.
@@ -90,6 +134,80 @@ fn dts() {
 }
 
 #[test]
+fn lossless_dts() {
+    // FFmpeg leaves out the lossless part of the first packet.
+    let after_first = |file| decode_dts(file).split_off(1);
+    check(after_first(data!("random-lossless.dts")), data!("random-lossless.dts.f32"), 0.0);
+    // These two are the difference to a normal frame with 48 kHz.
+    let (file, expected) = (data!("random-lossless-96.dts"), data!("random-lossless-96.dts.f32"));
+    check(after_first(file), expected, 0.0);
+    let (file, expected) = (data!("random-lossless-192.dts"), data!("random-lossless-192.dts.f32"));
+    check(after_first(file), expected, 0.0);
+}
+
+#[test]
+fn dts_with_a_back_center() {
+    check(decode_dts(data!("back-center.dts")), data!("back-center.dts.f32"), 1e-5);
+    let frames = decode_dts(data!("back-center-lossless.dts")).split_off(1);
+    assert_eq!(frames[0].as_ref().unwrap().speakers()[4], Speaker::BackCenter);
+    check(frames, data!("back-center-lossless.dts.f32"), 0.0);
+}
+
+#[test]
+fn alac() {
+    // This comparison is with the decoder of Apple.
+    check(decode_alac(data!("random-stereo.alac")), data!("random-stereo.alac.f32"), 0.0);
+}
+
+#[test]
+fn mp2() {
+    check(decode_mp2(data!("random-stereo.mp2")), data!("random-stereo.mp2.f32"), 1e-5);
+    check(decode_mp2(data!("random-mono.mp2")), data!("random-mono.mp2.f32"), 1e-5);
+}
+
+#[test]
+fn truehd() {
+    check(decode_truehd(data!("random-7.1.thd")), data!("random-7.1.thd.f32"), 0.0);
+    check(decode_truehd(data!("random-5.1.mlp")), data!("random-5.1.mlp.f32"), 0.0);
+}
+
+#[test]
+fn dts_in_a_dtshd_file() {
+    let stream: &[u8] = data!("random-lossless.dts");
+    let mut file = Vec::new();
+    for (name, chunk) in [(b"DTSHDHDR", &[0; 28][..]), (b"STRMDATA", stream), (b"BUILDVER", b"1")] {
+        file.extend(name);
+        file.extend((chunk.len() as u64).to_be_bytes());
+        file.extend(chunk);
+    }
+    let packets = dts::DtsReader::new(&file).map(Result::unwrap);
+    assert!(packets.eq(dts::DtsReader::new(stream).map(Result::unwrap)));
+}
+
+#[test]
+fn damaged_lossless_dts_is_played_as_normal_dts() {
+    let mut file = data!("back-center-lossless.dts").to_vec();
+    // The normal frames have 1024 bytes.
+    let packets = dts::DtsReader::new(&file).map(Result::unwrap);
+    let expected =
+        decode_dts(&packets.flat_map(|packet| &packet[..1024]).copied().collect::<Vec<_>>());
+    let starts = file.windows(4).enumerate().filter(|(_, four)| four == b"\x41\xa2\x95\x47");
+    let starts: Vec<usize> = starts.map(|(i, _)| i).collect();
+    assert_eq!(starts.len(), 3);
+    starts.into_iter().for_each(|start| file[start] = 0);
+    // Whole numbers round in another way, and sound that is too loud gets lost earlier. The low
+    // frequencies have another filter.
+    for (a, b) in decode_dts(&file).iter().zip(&expected) {
+        let (a, b) = (a.as_ref().unwrap(), b.as_ref().unwrap());
+        assert_eq!(a.speakers(), b.speakers());
+        for ((a, b), speaker) in a.channels().iter().zip(b.channels()).zip(b.speakers()) {
+            let count = a.iter().zip(b).filter(|(a, b)| (*a - *b).abs() < 1e-4).count();
+            assert!(count > 300 || *speaker == Speaker::LowFrequency, "{speaker:?}: {count}");
+        }
+    }
+}
+
+#[test]
 fn vorbis() {
     check(decode_ogg(data!("stereo.ogg")), data!("stereo.ogg.f32"), 1e-6);
 }
@@ -120,6 +238,8 @@ fn channels_go_to_their_speakers() {
         (decode_ac3(data!("tones.eac3")), speakers),
         (decode_dts(data!("tones.dts")), speakers),
         (decode_ogg(data!("tones.ogg")), back),
+        (decode_alac(data!("tones.alac")), back),
+        (decode_truehd(data!("tones.thd")), speakers),
     ] {
         let mut channels = vec![Vec::new(); 6];
         for frame in frames.into_iter().map(Result::unwrap) {
@@ -209,7 +329,7 @@ fn dts_extensions_are_left_out() {
 
 #[test]
 fn readers_go_on_after_damage() {
-    for (decode, file) in [FILES[2], FILES[7], FILES[11]] {
+    for (decode, file) in [FILES[2], FILES[7], FILES[11], FILES[25]] {
         let whole = decode(file);
         let middle = file.len() / 2;
         let mut damaged = file.to_vec();
@@ -308,6 +428,17 @@ fn random_packets_do_not_panic() {
         let mut decoder = dts::Decoder::new();
         for packing in [[0x7f, 0xfe, 0x80, 0x01], [0xfe, 0x7f, 0x01, 0x80]] {
             packet[..4].copy_from_slice(&packing);
+            let _ = decoder.decode(&packet);
+        }
+        let mut decoder = mp2::Decoder::new();
+        packet[0] = 0xff;
+        packet[1] = 0xf4 | packet[1] & 9;
+        let _ = decoder.decode(&packet);
+        let mut settings = alac_packets(data!("random-stereo.alac"))[0].to_vec();
+        let position = random.below(settings.len());
+        settings[position] = random.below(256) as u8;
+        if let Ok(decoder) = alac::Decoder::new(&settings) {
+            packet[..3].copy_from_slice(&[0x20, 0, 0]);
             let _ = decoder.decode(&packet);
         }
         let mut file = b"RIFF\0\0\0\0WAVEfmt \x28\0\0\0".to_vec();
