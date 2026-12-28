@@ -3,8 +3,8 @@
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
 use audio_tracer::{
-    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, mp2, ogg, truehd, tta, vorbis, wav, wavpack,
-    DecodeError, Frame, Speaker,
+    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, mp2, musepack, ogg, truehd, tta, vorbis, wav,
+    wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -118,8 +118,18 @@ fn decode_dsd(file: &[u8]) -> Results {
     dsd::DsdFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_musepack(file: &[u8]) -> Results {
+    let file = musepack::MpcFile::new(file);
+    file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_wma(file: &[u8]) -> Results {
+    let file = wma::WmaFile::new(file);
+    file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 59] = [
+const FILES: [(Decode, &[u8]); 68] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -179,6 +189,15 @@ const FILES: [(Decode, &[u8]); 59] = [
     (decode_caf, data!("random-stereo-ima.caf")),
     (decode_dsd, data!("random.dsf")),
     (decode_dsd, data!("random-dst.dff")),
+    (decode_musepack, data!("random-7.mpc")),
+    (decode_musepack, data!("random-8.mpc")),
+    (decode_wma, data!("tones-1.wma")),
+    (decode_wma, data!("tones-2.wma")),
+    (decode_wma, data!("tones-noise.wma")),
+    (decode_wma, data!("random-stereo-pro.wma")),
+    (decode_wma, data!("random-5.1-pro.wma")),
+    (decode_wma, data!("random-stereo-lossless.wma")),
+    (decode_wma, data!("random-3.0-lossless.wma")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -547,6 +566,50 @@ fn strength(samples: &[f32], frequency: f32, sample_rate: f32) -> f32 {
 }
 
 #[test]
+fn musepack() {
+    check(decode_musepack(data!("random-7.mpc")), data!("random-7.mpc.f32"), 1e-4);
+    check(decode_musepack(data!("random-8.mpc")), data!("random-8.mpc.f32"), 1e-4);
+}
+
+#[test]
+fn wma() {
+    check(decode_wma(data!("tones-1.wma")), data!("tones-1.wma.f32"), 1e-5);
+    check(decode_wma(data!("tones-2.wma")), data!("tones-2.wma.f32"), 1e-5);
+    let expected = data!("random-stereo-pro.wma.f32");
+    check(decode_wma(data!("random-stereo-pro.wma")), expected, 1e-5);
+    check(decode_wma(data!("random-5.1-pro.wma")), data!("random-5.1-pro.wma.f32"), 1e-5);
+    let expected = data!("random-stereo-lossless.wma.f32");
+    check(decode_wma(data!("random-stereo-lossless.wma")), expected, 0.0);
+    let expected = data!("random-3.0-lossless.wma.f32");
+    check(decode_wma(data!("random-3.0-lossless.wma")), expected, 0.0);
+}
+
+/// The settings of WMA. The format has some numbers of its own at the end.
+fn wma_settings(code: u16, channels: u16, block: u16, own: &[u8]) -> Vec<u8> {
+    let mut settings = Vec::new();
+    settings.extend(code.to_le_bytes());
+    settings.extend(channels.to_le_bytes());
+    settings.extend(22050u32.to_le_bytes());
+    settings.extend(4000u32.to_le_bytes());
+    settings.extend(block.to_le_bytes());
+    settings.extend(16u16.to_le_bytes());
+    settings.extend((own.len() as u16).to_le_bytes());
+    settings.extend(own);
+    settings
+}
+
+#[test]
+fn wma_that_is_not_supported() {
+    let error = |settings: &[u8]| wma::Decoder::new(settings).err().unwrap();
+    // WMA Voice
+    assert!(matches!(error(&wma_settings(0x00a, 1, 200, &[0; 46])), DecodeError::Unsupported(_)));
+    // MP3
+    assert!(matches!(error(&wma_settings(0x055, 2, 200, &[0; 12])), DecodeError::Unsupported(_)));
+    // The own numbers are missing.
+    assert!(matches!(error(&wma_settings(0x162, 2, 200, &[])), DecodeError::Invalid(_)));
+}
+
+#[test]
 fn channels_go_to_their_speakers() {
     use Speaker::*;
     let speakers = [FrontLeft, FrontRight, FrontCenter, LowFrequency, SideLeft, SideRight];
@@ -788,6 +851,23 @@ fn random_packets_do_not_panic() {
         packet[0] = packet[0] & 0x7f | 0x80;
         file.extend(dff_part(b"DSTF", &packet));
         let _ = decode_dsd(&file);
+        for code in 0x160..=0x163 {
+            let mut own: Vec<u8> = (0..18).map(|_| random.below(256) as u8).collect();
+            if random.below(4) > 0 {
+                own[..2].copy_from_slice(&[[16, 0], [24, 0]][random.below(2)]);
+            }
+            let channels = random.below(9) as u16;
+            let settings = wma_settings(code, channels, 16 << random.below(7), &own);
+            if let Ok(mut decoder) = wma::Decoder::new(&settings) {
+                // Some 0 bits let the decoder come further.
+                let mut packet = packet.clone();
+                packet[..random.below(40)].fill(0);
+                let frames = (0..3).flat_map(|_| decoder.decode(&packet)).collect::<Vec<_>>();
+                for frame in frames.into_iter().chain(decoder.finish()).flatten() {
+                    assert!(frame.channels().iter().flatten().all(|sample| sample.is_finite()));
+                }
+            }
+        }
         let mut settings = alac_packets(data!("random-stereo.alac"))[0].to_vec();
         let position = random.below(settings.len());
         settings[position] = random.below(256) as u8;

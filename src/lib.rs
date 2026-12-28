@@ -11,10 +11,12 @@
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
+//! - [`musepack`] for Musepack
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
 //! - [`wavpack`] for WavPack
+//! - [`wma`] for Windows Media Audio: Standard, Professional and Lossless
 //!
 //! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
 //! [`Speaker`]s they are for. The channels are always in the order of WAV files. Samples can be
@@ -34,6 +36,7 @@ pub mod caf;
 pub mod dsd;
 pub mod dts;
 pub mod mp2;
+pub mod musepack;
 pub mod ogg;
 pub mod pcm;
 pub mod truehd;
@@ -41,9 +44,12 @@ pub mod tta;
 pub mod vorbis;
 pub mod wav;
 pub mod wavpack;
+pub mod wma;
 
+mod asf;
 mod bits;
 mod chunks;
+mod codes;
 mod crc;
 mod dct;
 mod error;

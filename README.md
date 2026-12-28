@@ -27,6 +27,10 @@ In development. What works:
 | TTA | Up to 24 bits and any number of channels, also with a password |
 | DSD | DSF and DFF files, also compressed as DST. The bits can be read as they are, or as normal samples |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
+| Musepack | Files of version 7 and 8 (`.mpc`) |
+| WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
+| WMA Professional | Up to 7.1 channels and 24 bits, in the same files |
+| WMA Lossless | Up to 7.1 channels and 24 bits, in the same files |
 | Vorbis | In Ogg files or packets from other containers |
 
 The sound was compared with FFmpeg 6.1, in files from its encoders and in random streams that use
@@ -54,6 +58,11 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   DTS-HD file can differ, as FFmpeg does not play it without a loss.
 - Vorbis, MP2, AC-3 and DTS differ by less than one step of 16 bits, unless the sound is far too loud.
 - E-AC-3 is the same apart from rounding. FFmpeg rounds more in some parts.
+- Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones.
+- WMA Lossless is identical, in 6 real files and 341 random ones.
+- WMA Professional differs by far less than one step of 16 bits, in 31 real files and 279 random ones.
+- WMA Standard differs by less than one step of 16 bits in 84 files from the encoder of FFmpeg. In 45
+  real files, it is also different in the places below.
 - Noise that AC-3 and E-AC-3 leave to the decoder is different, as it is random.
 
 Damaged files give errors, and never a panic.
@@ -62,7 +71,8 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC, and 3 in TrueHD and
 TTA. A second of lossless DTS-HD with 7.1 channels takes about 14 milliseconds. For WavPack, it is 4
 to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
-to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST.
+to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
+take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
 ### Not supported
 
@@ -80,6 +90,10 @@ to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST.
 - ADPCM in AU files, which is the one of telephones (G.721 and G.723), and in WAV files with the highest
   byte first. Microsoft ADPCM with more than two channels.
 - MP2 with more than two channels, and without a fixed bitrate.
+- Musepack before version 7.
+- WMA Voice, and WMA files with copy protection.
+- WMA Professional with a mix of more than six channels at once that has no numbers in the stream. WMA
+  Lossless with a second kind of codes and of filters. FFmpeg does not support them either.
 
 ### Not compared yet
 
@@ -93,6 +107,9 @@ to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST.
   channels, there were only the small files from the original encoder.
 
 - There were no real DSF files, and no real DFF files without DST.
+- For WMA Lossless, there were only real files with two channels. Files can also have numbers for the
+  start of its filters, but no real file does. FFmpeg reads negative ones as positive, which is
+  probably wrong, so this decoder does not.
 
 ### Where FFmpeg is different
 
@@ -115,6 +132,11 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   FFmpeg rounds only the sum. The packets for the Xbox have 64 samples, but FFmpeg gives 65.
 - CAF and AIFF: FFmpeg writes 7.1 files with the side and the back speakers the wrong way around. This
   decoder goes by what the file says.
+- WMA Standard: FFmpeg stops at some valid packets. In version 1, it uses the loudness of a band three
+  lines too early. It does not know the setting that fits the curve of loudness to short blocks, and
+  can use an old curve for a channel without sound of its own. The noise in place of quiet parts is
+  random there, and here it is the one of Windows. The places in version 1 and for the curve were found
+  by comparing the loudness of the bands in real files, as there is no standard.
 - DST: a table of chances with only one entry has no numbers in the stream, but FFmpeg reads some. It
   also does not support more than one filter in a channel, and gives other sound for packets that are
   not compressed.
@@ -138,7 +160,8 @@ for packet in Ac3Reader::new(&file) {
 
 DTS, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp2::Mp2Reader`,
 `truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`,
-`dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`, `au::AuFile` and `wav::WavFile` are for whole files.
+`dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and
+`wma::WmaFile` are for whole files. `wma::Decoder` is for WMA packets from other containers.
 `adpcm::Decoder` is for ADPCM packets from other containers.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
@@ -167,18 +190,24 @@ The decoders are new code. How the formats work was learned from these places:
 - Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
+- Musepack: the crates `oxideav-musepack` and `musepack-rs`
+- WMA Standard: the crate `oxideav-wma`, compared with FFmpeg
+- WMA Professional and Lossless: there is no public description. What is known about them comes mostly
+  from the decoders of FFmpeg. This is new code, and the source code of FFmpeg was not looked at for it
 - ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
 - DST: the crate `dst-decoder`, which follows the reference decoder of ISO/IEC 14496-3
 - The lists of speakers in CAF and AIFF files: Core Audio, compared with FFmpeg
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
-`oxideav-dts` and `oxideav-mp2`, which have them from the standards. The table of noise for TrueHD is
+`oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack and WMA Standard
+are from the crates `oxideav-musepack` and `oxideav-wma`. The table of noise for TrueHD is
 from the crate `truehd`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in
 the crate `oxideav-ape`.
 
 The numbers that only lossless DTS-HD needs are not in these crates. They were worked out from the
 sound that FFmpeg decodes: test streams were made for this, and the numbers were calculated from the
-result. Those for joining two bands were then completed with the known values of the format.
+result. Those for joining two bands were then completed with the known values of the format. The codes of
+WMA Professional were found in the same way.
 
 Two of the small test files, `back-center.dts` and `back-center-lossless.dts`, are the start of
 samples from the project dcadec, which are in the public domain. `random-5.1.ape` and
@@ -192,8 +221,8 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 
 Some tables and test files are an exception:
 
-- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts` and `src/mp2`, and the two in
-  `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So are the
+- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack` and
+  `src/wma/standard`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So are the
   two test files from `oxideav-ape`.
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
   [Apache License, Version 2.0](LICENSE-APACHE) only. See [NOTICE](NOTICE).

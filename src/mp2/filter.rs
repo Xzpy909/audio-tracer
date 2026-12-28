@@ -1,6 +1,6 @@
 //! Joins the bands of a channel.
 
-use super::bands::BANDS;
+pub(crate) use super::bands::BANDS;
 use super::tables::FILTER;
 use crate::dct::Dct4;
 
@@ -9,7 +9,7 @@ const BLOCKS: usize = 16;
 
 /// The samples of a channel that the filter still needs.
 #[derive(Clone)]
-pub(super) struct History {
+pub(crate) struct History {
     blocks: [[f32; 2 * BANDS]; BLOCKS],
     /// Where the newest block is. The older ones come after it.
     newest: usize,
@@ -21,7 +21,7 @@ impl History {
     }
 }
 
-pub(super) struct Filter {
+pub(crate) struct Filter {
     factors: Box<[f32; 512]>,
     /// For 16, 8 and 4 values.
     dcts: [Dct4; 3],

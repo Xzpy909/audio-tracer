@@ -5,7 +5,7 @@ use crate::bits::BitReader;
 use crate::error::Result;
 
 /// How many bands there are.
-pub(super) const BANDS: usize = 32;
+pub(crate) const BANDS: usize = 32;
 
 /// How many samples each band has in a frame.
 pub(super) const BAND_SAMPLES: usize = 36;

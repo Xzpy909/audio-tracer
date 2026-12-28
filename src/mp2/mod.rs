@@ -16,7 +16,7 @@
 //! ```
 
 mod bands;
-mod filter;
+pub(crate) mod filter;
 mod header;
 mod tables;
 
