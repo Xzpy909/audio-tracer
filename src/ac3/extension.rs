@@ -1,5 +1,6 @@
 //! Makes high frequencies from lower ones ("spectral extension").
 
+use super::tables::EXTENSION_JOINED;
 use super::transform::BLOCK;
 use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
@@ -12,8 +13,6 @@ pub(super) struct Extension {
     /// The first line that is made, which is also the end of the source.
     pub start: usize,
     end: usize,
-    /// Which parts of 12 lines belong to the band before them.
-    joined: [bool; 17],
     /// The sizes of the bands.
     bands: Vec<usize>,
 }
@@ -26,8 +25,9 @@ pub(super) struct Shape {
 }
 
 impl Extension {
-    /// Reads the settings. `last` are the ones from before in the same frame.
-    pub fn read(bits: &mut BitReader, last: Option<&Extension>) -> Result<Self> {
+    /// Reads the settings. `last` says which parts of 12 lines belong to the band before them. It
+    /// is kept for the next blocks of the frame, which can use it again.
+    pub fn read(bits: &mut BitReader, last: &mut Option<[bool; 17]>) -> Result<Self> {
         let source = bits.size(2)?;
         let start = match bits.size(3)? {
             code @ 0..=5 => code + 2,
@@ -40,20 +40,17 @@ impl Extension {
         if start >= end || source >= start {
             return Err(DecodeError::Invalid("the spectral extension has no lines"));
         }
-        let mut joined = [false; 17];
+        // Parts that are not sent stay as they were.
+        let mut joined = last.unwrap_or(EXTENSION_JOINED);
         if bits.flag()? {
             for joined in &mut joined[start + 1..end] {
                 *joined = bits.flag()?;
             }
-        } else {
-            match last {
-                Some(last) => joined = last.joined,
-                None => [8, 10, 12, 14, 16].into_iter().for_each(|i| joined[i] = true),
-            }
         }
+        *last = Some(joined);
         let bands = join_bands(&joined[start..end]);
         let line = |part: usize| 25 + 12 * part;
-        Ok(Extension { source: line(source), start: line(start), end: line(end), joined, bands })
+        Ok(Extension { source: line(source), start: line(start), end: line(end), bands })
     }
 
     /// Makes the lines of a channel. `noise` gives random numbers from -1 to 1. `notch` makes the

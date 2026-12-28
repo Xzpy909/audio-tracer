@@ -94,7 +94,7 @@ impl<'a> WavFile<'a> {
                 return Err(DecodeError::Unsupported("this kind of sound in a WAV file"));
             }
         }
-        if channels == 0 || sample_rate == 0 || block == 0 || block % channels != 0 {
+        if channels == 0 || sample_rate == 0 || block == 0 || !block.is_multiple_of(channels) {
             return Err(DecodeError::Invalid("the format of a WAV file is not possible"));
         }
         let bytes = block / channels;

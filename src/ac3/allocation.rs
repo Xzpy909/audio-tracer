@@ -130,8 +130,8 @@ pub(super) fn allocate(
         }
     }
 
-    for band in first..last {
-        let level = (mask[band] - channel.offset - settings.floor).max(0) & 0x1fe0;
+    for (band, mask) in mask.iter().enumerate().take(last).skip(first) {
+        let level = (mask - channel.offset - settings.floor).max(0) & 0x1fe0;
         let level = level + settings.floor;
         for line in lines(band) {
             result[line] = ((size(line) - level) >> 5).clamp(0, 63) as u8;

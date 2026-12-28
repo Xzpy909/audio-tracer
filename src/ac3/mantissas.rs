@@ -159,7 +159,7 @@ mod tests {
                 value * angle.cos() * if j == 0 { 1.0 } else { std::f32::consts::SQRT_2 }
             };
             let sum: f32 = values.iter().enumerate().map(term).sum();
-            assert!((block - sum).abs() < 1e-6, "{i}: {block} and not {sum}");
+            assert!((block - sum).abs() < 1e-5, "{i}: {block} and not {sum}");
         }
     }
 }

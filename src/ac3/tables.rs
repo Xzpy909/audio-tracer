@@ -100,3 +100,15 @@ pub(super) const EXPONENT_PLANS: [[u8; 6]; 32] = [
     [3, 3, 3, 3, 2, 0],
     [3, 3, 3, 3, 3, 3],
 ];
+
+/// Which parts of 12 lines belong to the band before them, if a frame does not say it.
+pub(super) const COUPLING_JOINED: [bool; 18] = [
+    false, false, false, false, false, false, false, false, true, false, true, true, false, true,
+    true, true, true, true,
+];
+
+/// The same for the spectral extension.
+pub(super) const EXTENSION_JOINED: [bool; 17] = [
+    false, false, false, false, false, false, false, false, true, false, true, false, true, false,
+    true, false, true,
+];

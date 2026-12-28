@@ -4,7 +4,7 @@ use super::allocation::{allocate, ChannelSettings, Settings};
 use super::extension::{join_bands, Extension, Shape};
 use super::header::{Header, Kind, CHANNELS};
 use super::mantissas::{read_frame, Groups};
-use super::tables::{EXPONENT_PLANS, FAST_GAIN};
+use super::tables::{COUPLING_JOINED, EXPONENT_PLANS, FAST_GAIN};
 use super::transform::{Overlap, Transform, BLOCK};
 use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
@@ -51,6 +51,8 @@ struct State {
     /// The parts of coupling that belong to the band before, if there was coupling before.
     joined: Option<[bool; 18]>,
     extension: Option<Extension>,
+    /// The same for the bands of the extension.
+    extension_joined: Option<[bool; 17]>,
     /// Bands of two channels that have the sum and the difference.
     sums: [bool; 4],
 }
@@ -153,8 +155,9 @@ impl Stream {
             if bits.flag()? {
                 let exponent = bits.signed(3)?;
                 let gain = (32 + bits.bits(5)?) as f32 * 2f32.powi(exponent - 5);
-                // The second program only has one channel.
-                state.channels[1 + program..].iter_mut().for_each(|channel| channel.gain = gain);
+                // Two programs have one channel each.
+                let end = if header.mode == 0 && program == 0 { 2 } else { state.channels.len() };
+                state.channels[1 + program..end].iter_mut().for_each(|c| c.gain = gain);
             }
         }
 
@@ -173,7 +176,7 @@ impl Stream {
         if state.coupling.is_some() {
             state.read_shares(header, bits)?;
         }
-        if header.mode == 2 && ((!is_ac3 && block == 0) || bits.flag()?) {
+        if header.mode == 2 {
             let start = match (&state.coupling, &state.extension) {
                 (Some(coupling), _) => coupling.start,
                 (None, Some(extension)) if extension.start <= 61 => 61,
@@ -184,11 +187,14 @@ impl Stream {
                 38..=61 => 3,
                 _ => 4,
             };
-            for sum in &mut state.sums[..count] {
-                *sum = bits.flag()?;
+            if (!is_ac3 && block == 0) || bits.flag()? {
+                for sum in &mut state.sums[..count] {
+                    *sum = bits.flag()?;
+                }
+            } else if block == 0 {
+                return Err(DAMAGED);
             }
-        } else if header.mode == 2 && block == 0 {
-            return Err(DAMAGED);
+            state.sums[count..].fill(false);
         }
 
         // Exponents
@@ -478,6 +484,7 @@ impl State {
             coupling: None,
             joined: None,
             extension: None,
+            extension_joined: None,
             sums: [false; 4],
         }
     }
@@ -495,9 +502,7 @@ impl State {
                 for channel in &mut self.channels[1..=main] {
                     channel.extended = header.mode == 1 || bits.flag()?;
                 }
-                let is_first = self.channels.iter().all(|channel| channel.shape.is_none());
-                let last = self.extension.take().filter(|_| !is_first);
-                self.extension = Some(Extension::read(bits, last.as_ref())?);
+                self.extension = Some(Extension::read(bits, &mut self.extension_joined)?);
             } else {
                 self.extension = None;
                 self.channels.iter_mut().for_each(|channel| channel.extended = false);
@@ -555,16 +560,11 @@ impl State {
         if start >= end {
             return Err(DAMAGED);
         }
-        // The bands are numbered from the start in AC-3, and from the lowest in E-AC-3.
-        let mut joined = [false; 18];
+        // Parts that are not sent stay as they were.
+        let mut joined = self.joined.unwrap_or(COUPLING_JOINED);
         if is_ac3 || bits.flag()? {
             for joined in &mut joined[start + 1..end] {
                 *joined = bits.flag()?;
-            }
-        } else {
-            match self.joined {
-                Some(last) => joined = last,
-                None => [8, 10, 11, 13, 14, 15, 16, 17].iter().for_each(|&i| joined[i] = true),
             }
         }
         self.joined = Some(joined);
