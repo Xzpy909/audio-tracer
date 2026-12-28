@@ -4,3 +4,22 @@ Apache License, Version 2.0 (see LICENSE-APACHE). Its form was changed. The noti
 truehd
 Copyright 2025-2026 Rainbaby
 Project: https://github.com/truehdd/truehdd
+
+How src/truehd reads parts with objects was learned from that crate too.
+
+src/objects/metadata.rs, which reads the places of objects, is based on the crate oamd, which is
+licensed under the Apache License, Version 2.0. It was written anew in another form. The notice of
+that crate is:
+
+oamd
+Copyright 2025-2026 Rainbaby
+Project: https://github.com/truehdd/oamd
+
+src/objects/renderer.rs is based on the renderer of SpatialAudioBridge, which is licensed under the
+Apache License, Version 2.0. It was written anew in another form.
+Project: https://github.com/kristofferR/SpatialAudioBridge
+
+src/ac3/objects.rs, src/ac3/filter_bank.rs and the tables in src/ac3/object_tables.rs are based on
+OpenJOC, which is licensed under the Apache License, Version 2.0, and has the tables from the data of
+ETSI TS 103 420. The code was written anew, and the form of the tables was changed.
+Project: https://github.com/chyinan/OpenJOC

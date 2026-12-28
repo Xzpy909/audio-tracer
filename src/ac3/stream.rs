@@ -15,6 +15,8 @@ pub(super) struct Stream {
     transform: Transform,
     overlaps: Vec<Overlap>,
     random: u32,
+    /// The data for other programs in the last frame, and where each piece of it starts.
+    pub extra: (Vec<u8>, Vec<usize>),
 }
 
 /// The number of the coupling channel. It holds lines that several channels share. The others come
@@ -92,7 +94,12 @@ const DAMAGED: DecodeError = DecodeError::Invalid("a block of an AC-3 frame is d
 
 impl Stream {
     pub fn new() -> Self {
-        Stream { transform: Transform::new(), overlaps: vec![Overlap::new(); 6], random: 1 }
+        Stream {
+            transform: Transform::new(),
+            overlaps: vec![Overlap::new(); 6],
+            random: 1,
+            extra: (Vec::new(), Vec::new()),
+        }
     }
 
     /// Decodes a frame, from after its header. `compress` is whether to make loud parts more quiet
@@ -116,6 +123,8 @@ impl Stream {
             _ => FrameSettings::read(header, bits)?,
         };
         let mut output = vec![Vec::with_capacity(BLOCK * header.blocks); count];
+        self.extra.0.clear();
+        self.extra.1.clear();
         let mut state = State::new(count, header.low_frequency);
         for block in 0..header.blocks {
             let mut lines = self.read_block(header, &settings, &mut state, block, bits)?;
@@ -238,7 +247,12 @@ impl Stream {
         state.read_allocation(header, frame, block, first, bits)?;
         if frame.has_padding && bits.flag()? {
             let size = bits.size(9)?;
+            let mut content = bits.clone();
             bits.skip(8 * size)?;
+            self.extra.1.push(self.extra.0.len());
+            for _ in 0..size {
+                self.extra.0.push(content.bits(8)? as u8);
+            }
         }
 
         // An offset of 0 for all channels means that nothing is stored.

@@ -8,6 +8,9 @@
 //! lossless (DTS-HD Master Audio), this decodes it. For other kinds, it decodes the normal frame
 //! with up to 6.1 channels.
 //!
+//! DTS:X is DTS-HD with more in the lossless part: mostly four height channels. The decoder gives
+//! them if [`Decoder::set_heights`] is on.
+//!
 //! ```no_run
 //! use audio_tracer::dts::{Decoder, DtsReader};
 //!
@@ -49,6 +52,7 @@ pub struct Decoder {
     /// The same for lossless streams, if this is one.
     exact: Option<Core<ExactFilter>>,
     buffer: Buffer,
+    with_heights: bool,
 }
 
 impl Default for Decoder {
@@ -63,7 +67,21 @@ const CUT_OFF: DecodeError = DecodeError::Invalid("a DTS frame is cut off");
 impl Decoder {
     /// Makes a decoder.
     pub fn new() -> Self {
-        Decoder { normal: Core::new(FloatFilter::new()), exact: None, buffer: Buffer::default() }
+        Decoder {
+            normal: Core::new(FloatFilter::new()),
+            exact: None,
+            buffer: Buffer::default(),
+            with_heights: false,
+        }
+    }
+
+    /// Sets whether to give the four height channels of DTS:X on their own. At the start it is off.
+    ///
+    /// They are also in the front and back channels, for devices without speakers above. If this is
+    /// on, they are taken out of those. It changes nothing for other streams, and for DTS:X with
+    /// objects, which is not supported. That has all sounds in the normal channels.
+    pub fn set_heights(&mut self, with_heights: bool) {
+        self.with_heights = with_heights;
     }
 
     /// Forgets the last packet. Use this before a packet from another place of the stream.
@@ -97,6 +115,7 @@ impl Decoder {
             return Ok(lossless::decode(
                 &self.buffer.next(&lossless)?,
                 lossless.has_speakers,
+                self.with_heights,
                 None,
             )?
             .into());
@@ -132,7 +151,7 @@ impl Decoder {
             samples,
         };
         let output = lossless.and_then(|(data, has_speakers, _)| {
-            lossless::decode(&data, has_speakers, Some(&core)).ok()
+            lossless::decode(&data, has_speakers, self.with_heights, Some(&core)).ok()
         });
         if output.is_none() {
             remove_center(&header, &core.speakers, &mut core.samples);

@@ -18,8 +18,11 @@
 mod allocation;
 mod codebooks;
 mod extension;
+mod filter_bank;
 mod header;
 mod mantissas;
+mod object_tables;
+mod objects;
 mod stream;
 mod tables;
 mod transform;
@@ -28,18 +31,22 @@ use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 use header::{Header, Kind, SHORTEST};
+use objects::{find_extra, Objects};
 use stream::Stream;
 
 /// Decodes the packets of a stream, one after the other.
 ///
 /// Both formats can be used, also in the same stream. Streams with Dolby Atmos give the 5.1 or 7.1
-/// channels that every decoder can play, without the objects.
+/// channels that every decoder can play. With [`set_objects`](Self::set_objects), they give the objects
+/// instead.
 #[derive(Clone, Debug)]
 pub struct Decoder {
     main: Stream,
     /// For more than six channels.
     more: Vec<Stream>,
     compress: bool,
+    has_objects: bool,
+    objects: Option<Objects>,
 }
 
 impl Default for Decoder {
@@ -54,7 +61,13 @@ const CUT_OFF: DecodeError = DecodeError::Invalid("an AC-3 frame is cut off");
 impl Decoder {
     /// Makes a decoder.
     pub fn new() -> Self {
-        Decoder { main: Stream::new(), more: Vec::new(), compress: true }
+        Decoder {
+            main: Stream::new(),
+            more: Vec::new(),
+            compress: true,
+            has_objects: false,
+            objects: None,
+        }
     }
 
     /// Whether to change the loudness as the stream says, which makes loud parts more quiet and
@@ -63,9 +76,23 @@ impl Decoder {
         self.compress = on;
     }
 
+    /// Whether to give the [`objects`](crate::objects) of Dolby Atmos. This is off at first.
+    ///
+    /// If it is on, the channels of a frame only have what is for speakers, often just the low
+    /// frequencies. Streams without objects are not changed.
+    ///
+    /// The filters for this make all sounds 1217 samples later than they are without objects.
+    ///
+    /// This also does the same as [`reset`](Self::reset).
+    pub fn set_objects(&mut self, objects: bool) {
+        self.has_objects = objects;
+        self.reset();
+    }
+
     /// Forgets the last packet. Use this before a packet from another place of the stream.
     pub fn reset(&mut self) {
-        *self = Decoder { compress: self.compress, ..Decoder::new() };
+        let Decoder { compress, has_objects, .. } = *self;
+        *self = Decoder { compress, has_objects, ..Decoder::new() };
     }
 
     /// Decodes a packet. It mostly gives 1536 samples for each channel.
@@ -73,6 +100,21 @@ impl Decoder {
     /// The first frame only fades in, because every frame overlaps with the one before. If a
     /// packet has several programs, only the first one is decoded.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
+        let (frame, dependents) = self.decode_channels(packet)?;
+        if !self.has_objects {
+            return Ok(frame);
+        }
+        for stream in std::iter::once(&self.main).chain(&self.more[..dependents]) {
+            let (data, starts) = &stream.extra;
+            if let Some(extra) = find_extra(data, starts)? {
+                return Objects::run(&mut self.objects, frame, Some(extra));
+            }
+        }
+        Objects::run(&mut self.objects, frame, None)
+    }
+
+    /// Decodes a packet without objects, and gives how many streams of `more` it used.
+    fn decode_channels(&mut self, packet: &[u8]) -> Result<(Frame, usize)> {
         let mut rate = 0;
         let mut speakers: Vec<Speaker> = Vec::new();
         let mut channels: Vec<Vec<f32>> = Vec::new();
@@ -140,7 +182,7 @@ impl Decoder {
         if speakers.is_empty() {
             return Err(NO_FRAME);
         }
-        Ok(Frame::new(rate, &speakers, channels))
+        Ok((Frame::new(rate, &speakers, channels), dependents.unwrap_or(0)))
     }
 }
 

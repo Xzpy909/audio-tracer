@@ -9,7 +9,7 @@
 //! - [`ape`] for Monkey's Audio
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
-//! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio
+//! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs
 //! - [`mp1`] for MP1, also known as MPEG audio layer I
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
@@ -24,6 +24,8 @@
 //! [`Speaker`]s they are for. The channels are always in the order of WAV files. Samples can be
 //! louder than 1, so they have to be limited before they become whole numbers. [`Frame::to_i16`]
 //! does that.
+//!
+//! Sounds with a place in the room, as in Dolby Atmos, are in [`objects`].
 //!
 //! There are three kinds of types, which work the same way in all modules:
 //!
@@ -49,6 +51,7 @@ pub mod lpcm;
 pub mod mp1;
 pub mod mp2;
 pub mod musepack;
+pub mod objects;
 pub mod ogg;
 pub mod pcm;
 pub mod truehd;

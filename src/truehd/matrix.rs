@@ -5,16 +5,32 @@ use super::header::DAMAGED;
 use crate::bits::BitReader;
 use crate::error::Result;
 
+/// How many bits of a factor are for what is less than 1.
+const SHIFT: u32 = 18;
+
+/// Factors are never larger than this. With it, no sum has more than 64 bits.
+const MOST: i64 = 1 << 26;
+
 /// Replaces one channel by a sum of all channels.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Matrix {
     channel: usize,
-    /// In steps of 1/16384.
-    factors: [i32; CHANNELS],
-    /// Whether the lowest bit of the sum is in the stream.
-    pub has_low_bit: bool,
+    /// How much of each channel it takes. See [`SHIFT`].
+    factors: [i64; CHANNELS],
+    /// How much the factors change with each packet.
+    changes: [i64; CHANNELS],
+    /// How many of the lowest bits of the sum are in the stream.
+    pub low_bits: u32,
     /// How loud the noise is that is added, or 0 for none.
     noise: u32,
+    /// How the factors are stored. This is only for parts with objects, which can change the factors
+    /// without all of this.
+    precision: u32,
+    shift: u32,
+    /// The channels that have a factor, with a bit for each.
+    used: u32,
+    change_size: u32,
+    change_precision: u32,
 }
 
 /// The noise that some streams need. It is the same in every decoder.
@@ -38,14 +54,14 @@ impl Matrix {
         for matrix in &mut matrices {
             matrix.channel = bits.size(4)?;
             let precision = bits.bits(4)?;
-            matrix.has_low_bit = bits.flag()?;
+            matrix.low_bits = bits.bits(1)?;
             if matrix.channel >= channels || precision > 14 {
                 return Err(DAMAGED);
             }
             let count = channels + if has_noise_channels { 2 } else { 0 };
             for factor in &mut matrix.factors[..count] {
                 if bits.flag()? {
-                    *factor = bits.signed(precision + 2)? << (14 - precision);
+                    *factor = i64::from(bits.signed(precision + 2)?) << (SHIFT - precision);
                 }
             }
             if !has_noise_channels {
@@ -54,31 +70,115 @@ impl Matrix {
         }
         Ok(matrices)
     }
+
+    /// Reads what is new in the matrices of a part with objects.
+    pub fn update_all(
+        matrices: &mut Vec<Self>,
+        bits: &mut BitReader,
+        channels: usize,
+    ) -> Result<()> {
+        if bits.flag()? {
+            if bits.flag()? {
+                // How they change stays the same.
+                matrices.resize(bits.size(4)? + 1, Matrix::default());
+                for matrix in matrices.iter_mut() {
+                    matrix.channel = bits.size(4)?;
+                    matrix.precision = bits.bits(4)?;
+                    if matrix.channel >= channels || matrix.precision > 14 {
+                        return Err(DAMAGED);
+                    }
+                    matrix.shift = SHIFT - 1 + bits.bits(3)? - matrix.precision;
+                    matrix.low_bits = bits.bits(2)?;
+                    matrix.noise = bits.bits(4)?;
+                    matrix.used = bits.bits(channels as u32)?;
+                }
+            }
+            for matrix in matrices.iter_mut() {
+                let size = matrix.precision + 2;
+                matrix.factors = matrix.read_numbers(bits, size, matrix.shift)?;
+            }
+        }
+        if !bits.flag()? {
+            matrices.iter_mut().for_each(|matrix| matrix.changes = [0; CHANNELS]);
+        } else if bits.flag()? {
+            if bits.flag()? {
+                for matrix in matrices.iter_mut() {
+                    matrix.change_size = bits.bits(4)?;
+                    matrix.change_precision = bits.bits(2)?;
+                }
+            }
+            for matrix in matrices.iter_mut() {
+                matrix.changes = if matrix.change_size == 0 {
+                    [0; CHANNELS]
+                } else {
+                    // At least 0, as the precision is at most 14
+                    let shift = matrix.shift - matrix.change_precision;
+                    matrix.read_numbers(bits, matrix.change_size + 1, shift)?
+                };
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads a number for each channel that has a factor.
+    fn read_numbers(&self, bits: &mut BitReader, size: u32, shift: u32) -> Result<[i64; CHANNELS]> {
+        let mut numbers = [0; CHANNELS];
+        for (i, number) in numbers.iter_mut().enumerate() {
+            if self.used >> i & 1 == 1 {
+                *number = i64::from(bits.signed(size)?) << shift;
+                if number.abs() > MOST {
+                    return Err(DAMAGED);
+                }
+            }
+        }
+        Ok(numbers)
+    }
+
+    /// Goes on with the factors at the end of a packet.
+    pub fn finish_packet(&mut self) -> Result<()> {
+        for (factor, change) in self.factors.iter_mut().zip(&self.changes) {
+            *factor += change;
+            if factor.abs() > MOST {
+                return Err(DAMAGED);
+            }
+        }
+        Ok(())
+    }
 }
 
-/// Runs all matrices for some samples. `low_bits` has the lowest bits for each matrix, in the bit
-/// with its number. `steps` has how many of the lowest bits of each channel are not used.
+/// Runs all matrices for some samples. `low_bits` has the lowest bits for each matrix, with three
+/// bits for each. `steps` has how many of the lowest bits of each channel are not used, and `samples`
+/// is how many a packet has.
 pub(super) fn run_matrices(
     matrices: &[Matrix],
     rows: &mut Rows,
     range: std::ops::Range<usize>,
-    low_bits: &[u16],
+    low_bits: &[u64],
     steps: &[u32; CHANNELS],
     noise: &[i32; 256],
-    noise_mask: usize,
+    samples: usize,
 ) {
+    let noise_mask = samples.next_power_of_two() - 1;
     for (i, matrix) in matrices.iter().enumerate() {
         let mask = -1 << steps[matrix.channel];
         let distance = matrices.len() - i;
         for (at, low_bits) in range.clone().zip(low_bits) {
             let row = &mut rows[at];
             let products = row.iter().zip(&matrix.factors);
-            let mut sum: i64 = products.map(|(&a, &b)| i64::from(a) * i64::from(b)).sum();
+            let mut sum: i64 = products.map(|(&a, &b)| i64::from(a) * b).sum();
+            if matrix.changes != [0; CHANNELS] {
+                let products = row.iter().zip(&matrix.changes);
+                let change: i64 = products.map(|(&a, &b)| i64::from(a) * b).sum();
+                // The part of the packet that is over
+                let part = at * ((1 << 16) / samples);
+                sum += ((change >> SHIFT) * part as i64) << (SHIFT - 16);
+            }
             if matrix.noise > 0 {
                 let noise = noise[(distance * (2 * at + 1) + at) & noise_mask];
-                sum += i64::from(noise) << (7 + matrix.noise);
+                sum += i64::from(noise) << (11 + matrix.noise);
             }
-            row[matrix.channel] = ((sum >> 14) as i32 & mask) + i32::from(low_bits >> i & 1);
+            row[matrix.channel] =
+                ((sum >> SHIFT) as i32 & mask).wrapping_add((low_bits >> (3 * i) & 7) as i32);
         }
     }
 }

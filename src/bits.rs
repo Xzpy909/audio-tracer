@@ -3,7 +3,7 @@
 use crate::error::{DecodeError, Result};
 
 /// Reads bits from the highest to the lowest bit of each byte.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct BitReader<'a> {
     data: &'a [u8],
     /// In bits, from the start of `data`.
@@ -70,6 +70,14 @@ impl<'a> BitReader<'a> {
     #[inline]
     pub fn remaining(&self) -> usize {
         self.data.len() * 8 - self.position
+    }
+
+    /// Moves past `count` bits, and gives a reader for them. It can also read what is left of their
+    /// last byte.
+    pub fn split(&mut self, count: usize) -> Result<BitReader<'a>> {
+        let position = self.position;
+        self.skip(count)?;
+        Ok(BitReader { data: &self.data[..self.position.div_ceil(8)], position })
     }
 
     /// How many bits were read.

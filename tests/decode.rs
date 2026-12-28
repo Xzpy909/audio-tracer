@@ -2,6 +2,7 @@
 //!
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
+use audio_tracer::objects::Renderer;
 use audio_tracer::{
     ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, lpcm, mp1, mp2, musepack, ogg, truehd, tta,
     vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
@@ -61,6 +62,43 @@ fn decode_truehd(file: &[u8]) -> Results {
 fn decode_dts(file: &[u8]) -> Results {
     let mut decoder = dts::Decoder::new();
     dts::DtsReader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+/// The speakers for a room with four of them above.
+const ROOM: [Speaker; 12] = {
+    use Speaker::*;
+    [
+        FrontLeft,
+        FrontRight,
+        FrontCenter,
+        LowFrequency,
+        BackLeft,
+        BackRight,
+        SideLeft,
+        SideRight,
+        TopFrontLeft,
+        TopFrontRight,
+        TopBackLeft,
+        TopBackRight,
+    ]
+};
+
+/// Turns the objects of frames into channels.
+fn render(frames: Results, speakers: &[Speaker]) -> Results {
+    let mut renderer = Renderer::new(speakers);
+    frames.into_iter().map(|frame| frame.map(|frame| renderer.render(&frame))).collect()
+}
+
+fn ac3_objects(file: &[u8]) -> Results {
+    let mut decoder = ac3::Decoder::new();
+    decoder.set_objects(true);
+    ac3::Ac3Reader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+fn truehd_objects(file: &[u8]) -> Results {
+    let mut decoder = truehd::Decoder::new();
+    decoder.set_objects(true);
+    truehd::TrueHdReader::new(file).map(|packet| decoder.decode(packet?)).collect()
 }
 
 fn decode_ogg(file: &[u8]) -> Results {
@@ -129,7 +167,7 @@ fn decode_wma(file: &[u8]) -> Results {
 }
 
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 70] = [
+const FILES: [(Decode, &[u8]); 73] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -200,6 +238,9 @@ const FILES: [(Decode, &[u8]); 70] = [
     (decode_wma, data!("random-5.1-pro.wma")),
     (decode_wma, data!("random-stereo-lossless.wma")),
     (decode_wma, data!("random-3.0-lossless.wma")),
+    (|file| render(ac3_objects(file), &ROOM), data!("objects-5.1.eac3")),
+    (|file| render(ac3_objects(file), &ROOM), data!("objects-7.1.eac3")),
+    (|file| render(truehd_objects(file), &ROOM), data!("objects.thd")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -284,6 +325,95 @@ fn mp2() {
 fn truehd() {
     check(decode_truehd(data!("random-7.1.thd")), data!("random-7.1.thd.f32"), 0.0);
     check(decode_truehd(data!("random-5.1.mlp")), data!("random-5.1.mlp.f32"), 0.0);
+}
+
+/// How loud the first part is without what is in the second one, in decibels below it. The second one
+/// is made as loud as it is in the first one, and that factor is returned too.
+fn compare(samples: &[f32], expected: &[f32]) -> (f64, f64) {
+    let product = |a: &[f32], b: &[f32]| -> f64 {
+        a.iter().zip(b).map(|(&a, &b)| f64::from(a) * f64::from(b)).sum()
+    };
+    let factor = product(samples, expected) / product(expected, expected);
+    let rest: Vec<f32> = samples.iter().zip(expected).map(|(a, b)| a - b * factor as f32).collect();
+    (factor, 10.0 * (product(samples, samples) / product(&rest, &rest)).log10())
+}
+
+#[test]
+fn objects_of_eac3() {
+    // Both files have one object at the back right, above the listener. The encoder of Dolby made them
+    // from noise. The other file is a part of that noise.
+    let noise: Vec<f32> = data!("objects.eac3.f32")
+        .chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+        .collect();
+    for (file, limit) in
+        [(&data!("objects-5.1.eac3")[..], 23.0), (&data!("objects-7.1.eac3")[..], 40.0)]
+    {
+        let frames: Vec<Frame> = ac3_objects(file).into_iter().map(Result::unwrap).collect();
+        let loudness = |i: usize| -> f32 {
+            frames.iter().flat_map(|frame| frame.objects()[i].samples()).map(|a| a * a).sum()
+        };
+        assert!(frames.iter().all(|frame| frame.speakers() == [Speaker::LowFrequency]));
+        assert!(frames.iter().all(|frame| frame.objects().len() == 15 && frame.len() == 1536));
+        let loudest = (0..15).max_by(|&a, &b| loudness(a).total_cmp(&loudness(b))).unwrap();
+        let place = frames[0].objects()[loudest].moves()[0].place;
+        assert_eq!(place.position, [1.0, -1.0, 1.0]);
+        assert_eq!((place.gain, place.size), (1.0, [0.0; 3]));
+        let samples: Vec<f32> =
+            frames.iter().flat_map(|frame| frame.objects()[loudest].samples()).copied().collect();
+        let (factor, distance) = compare(&samples[3000..7000], &noise);
+        assert!((factor - 1.0).abs() < 0.03, "{factor}");
+        assert!(distance > limit, "{distance}");
+        // Without objects, it is in the channels.
+        let frames = decode_ac3(file);
+        assert!(frames.iter().flatten().all(|frame| frame.objects().is_empty()));
+        assert!(frames.iter().flatten().all(|frame| frame.speakers().len() >= 6));
+    }
+}
+
+#[test]
+fn objects_of_truehd() {
+    let frames: Vec<Frame> =
+        truehd_objects(data!("objects.thd")).into_iter().map(Result::unwrap).collect();
+    // The first places come some packets after the start. Until then, it has the normal channels.
+    let start = frames.iter().position(|frame| !frame.objects().is_empty()).unwrap();
+    assert!(frames[..start].iter().all(|frame| frame.speakers().len() == 8));
+    assert!(frames[start..].iter().all(|frame| frame.speakers() == [Speaker::LowFrequency]));
+    assert!(frames[start..].iter().all(|frame| frame.objects().len() == 15));
+    assert!(frames[start].objects().iter().all(|object| object.moves()[0].start == 0));
+    // The file has a check for the samples of each part, and they were right for all of them.
+    let samples = frames[start..].iter().flat_map(|frame| {
+        let objects = frame.objects().iter().map(|object| object.samples());
+        frame.channels().iter().map(|samples| &samples[..]).chain(objects)
+    });
+    let bytes: Vec<u8> = samples
+        .flatten()
+        .flat_map(|sample| ((sample * 8_388_608.0) as i32).to_le_bytes())
+        .collect();
+    assert_eq!((start, crc32(&bytes)), (29, 3_071_215_470));
+}
+
+#[test]
+fn objects_are_as_loud_as_in_the_mix_of_dolby() {
+    use Speaker::*;
+    // The normal channels are what the encoder made of the same object, for speakers that are not
+    // above the listener.
+    let file = data!("objects-5.1.eac3");
+    let speakers = [FrontLeft, FrontRight, FrontCenter, LowFrequency, SideLeft, SideRight];
+    let loudness = |frames: Results, start: usize| -> Vec<f32> {
+        let sum = |i: usize| -> f32 {
+            let frames = frames[start..][..4].iter().map(|frame| frame.as_ref().unwrap());
+            frames.flat_map(|frame| &frame.channels()[i]).map(|a| a * a).sum()
+        };
+        (0..speakers.len()).map(sum).collect()
+    };
+    // Objects come about one frame later.
+    let rendered = loudness(render(ac3_objects(file), &speakers), 2);
+    let expected = loudness(decode_ac3(file), 1);
+    assert!(expected[5] > 1.0);
+    for (a, b) in rendered.iter().zip(&expected) {
+        assert!((a - b).abs() < 0.06 * expected[5], "{rendered:?} {expected:?}");
+    }
 }
 
 #[test]
