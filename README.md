@@ -16,6 +16,7 @@ In development. What works:
 | CAF | The same kinds of samples, ADPCM and ALAC. For other formats, it gives the packets |
 | ADPCM | The one of Microsoft with one or two channels, and the one of the IMA with any number: in WAV and W64 files with 3 or 4 bits, the kind for the Xbox, and the kind of Apple in AIFF and CAF files |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
+| LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos is played as its 5.1 or 7.1 channels |
 | DTS | Up to 6.1 channels, in all four ways to pack it |
@@ -26,6 +27,7 @@ In development. What works:
 | Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
 | TTA | Up to 24 bits and any number of channels, also with a password |
 | DSD | DSF and DFF files, also compressed as DST. The bits can be read as they are, or as normal samples |
+| MP1 | With one or two channels, also with the low sample rates of MPEG-2 |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
 | Musepack | Files of version 7 and 8 (`.mpc`) |
 | WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
@@ -45,6 +47,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   random streams. In two real files with DST, stereo and 5.0, it is identical to FFmpeg. As in WavPack,
   the filter for normal samples is an own one.
 - WAV, PCM and ALAC are identical. ALAC was also compared with the decoder of Apple.
+- LPCM is identical, in one real file from a camera with the packets of Blu-ray, 6 real files from
+  DVDs, and about 190 random ones, apart from the places below. All real files have two channels.
 - TTA is identical, in 3 real files and 240 random ones.
 - WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
   with FFmpeg in 26 real files. It is identical, apart from rounding of floating point samples in one
@@ -56,6 +60,7 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   too loud. These streams came from a generator, as the original encoder was not run for this.
 - TrueHD, MLP and lossless DTS-HD are identical, also in 16 real files. Only the first packet of a
   DTS-HD file can differ, as FFmpeg does not play it without a loss.
+- MP1 differs by less than one step of 16 bits, in 3 real files and 300 random ones.
 - Vorbis, MP2, AC-3 and DTS differ by less than one step of 16 bits, unless the sound is far too loud.
 - E-AC-3 is the same apart from rounding. FFmpeg rounds more in some parts.
 - Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones.
@@ -68,9 +73,9 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 Damaged files give errors, and never a panic.
 
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
-and 1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC, and 3 in TrueHD and
-TTA. A second of lossless DTS-HD with 7.1 channels takes about 14 milliseconds. For WavPack, it is 4
-to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
+and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1
+and ALAC, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes about 14
+milliseconds. For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -89,7 +94,10 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - WavPack before version 4, and TTA with floating point samples.
 - ADPCM in AU files, which is the one of telephones (G.721 and G.723), and in WAV files with the highest
   byte first. Microsoft ADPCM with more than two channels.
-- MP2 with more than two channels, and without a fixed bitrate.
+- MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
+- LPCM of DVD-Audio, which has other packets than DVDs with video.
+- In LPCM of DVDs: the loudness that a disc can suggest for each packet, muting, and the correction for
+  sound that was stored with more treble (emphasis). FFmpeg leaves them out too.
 - Musepack before version 7.
 - WMA Voice, and WMA files with copy protection.
 - WMA Professional with a mix of more than six channels at once that has no numbers in the stream. WMA
@@ -105,7 +113,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   more than 48 kHz. They were tested with files from encoders and with random streams.
 - For Monkey's Audio, there were no real files from version 3.95 to 3.98. For 32 bits and more than two
   channels, there were only the small files from the original encoder.
-
+- LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
+  which speakers they are for, so this decoder uses the usual ones for their number.
 - There were no real DSF files, and no real DFF files without DST.
 - For WMA Lossless, there were only real files with two channels. Files can also have numbers for the
   start of its filters, but no real file does. FFmpeg reads negative ones as positive, which is
@@ -130,6 +139,13 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
 - ADPCM of the IMA in WAV files: a step is the sum of up to four parts, and each part is rounded.
   FFmpeg rounds only the sum. The packets for the Xbox have 64 samples, but FFmpeg gives 65.
+- LPCM of DVDs with 20 or 24 bits and more than two channels: the lower bits come after the upper ones
+  of two samples of all channels. FFmpeg expects them after every four samples, which is only the same
+  with one or two channels. There was no real file to confirm this.
+- LPCM of DVDs with three channels: the third one is the center here, and the one for low frequencies in
+  FFmpeg.
+- LPCM of Blu-ray discs with 20 bits: FFmpeg does not support it. It was compared as 24 bits, which has
+  the same bytes.
 - CAF and AIFF: FFmpeg writes 7.1 files with the side and the back speakers the wrong way around. This
   decoder goes by what the file says.
 - WMA Standard: FFmpeg stops at some valid packets. In version 1, it uses the loudness of a band three
@@ -158,11 +174,13 @@ for packet in Ac3Reader::new(&file) {
 }
 ```
 
-DTS, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp2::Mp2Reader`,
-`truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`,
+DTS, MP1, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp1::Mp1Reader`,
+`mp2::Mp2Reader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`,
+`ape::ApeFile`, `tta::TtaFile`,
 `dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and
 `wma::WmaFile` are for whole files. `wma::Decoder` is for WMA packets from other containers.
 `adpcm::Decoder` is for ADPCM packets from other containers.
+`lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
 A `f32` has room for all of a sample with up to 24 bits. Samples with 32 bits are rounded.
@@ -183,7 +201,9 @@ The decoders are new code. How the formats work was learned from these places:
 - AC-3 and E-AC-3: ATSC A/52
 - DTS: ETSI TS 102 114
 - Vorbis: the Vorbis I specification
-- MP2: ISO/IEC 11172-3 and 13818-3
+- MP1 and MP2: ISO/IEC 11172-3 and 13818-3
+- LPCM: public descriptions of the packets of DVDs, the patent US 6112170 for the order of their bytes,
+  and packets from the encoder of FFmpeg for Blu-ray discs
 - ALAC: the description and the decoder that Apple published
 - TrueHD and MLP: the crate `truehd`
 - WavPack: the source code of WavPack

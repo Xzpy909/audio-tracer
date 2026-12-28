@@ -1,0 +1,101 @@
+//! What MP1 and MP2 have in common: the frames and the files.
+
+use super::bands::{read_bands, read_first_bands};
+use super::filter::{Filter, History};
+use super::header::{Header, Layer, HEADER_SIZE};
+use crate::bits::BitReader;
+use crate::error::{DecodeError, Result};
+use crate::frame::{Frame, Speaker};
+
+/// Decodes the packets of a stream, one after the other.
+pub(crate) struct LayerDecoder {
+    layer: Layer,
+    filter: Filter,
+    channels: Vec<History>,
+}
+
+const CUT_OFF: DecodeError = DecodeError::Invalid("an MPEG audio frame is cut off");
+
+impl LayerDecoder {
+    pub fn new(layer: Layer) -> Self {
+        LayerDecoder { layer, filter: Filter::new(), channels: Vec::new() }
+    }
+
+    /// Forgets the last packet.
+    pub fn reset(&mut self) {
+        self.channels.clear();
+    }
+
+    pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
+        let header = Header::read(&mut BitReader::new(packet), self.layer)?;
+        let mut bits = BitReader::new(packet.get(..header.size).ok_or(CUT_OFF)?);
+        bits.skip(8 * HEADER_SIZE)?;
+        let channels = match self.layer {
+            Layer::One => read_first_bands(&header, &mut bits)?,
+            Layer::Two => read_bands(&header, &mut bits)?,
+        };
+
+        self.channels.resize_with(header.channels, History::new);
+        let mut output = Vec::with_capacity(header.channels);
+        for (history, bands) in self.channels.iter_mut().zip(&channels) {
+            let mut samples = Vec::with_capacity(bands.len() * bands[0].len());
+            for bands in bands {
+                self.filter.join(history, bands, &mut samples);
+            }
+            output.push(samples);
+        }
+        Ok(Frame::new(header.sample_rate, &Speaker::usual(header.channels), output))
+    }
+}
+
+/// Gives the packets of a file in memory.
+#[derive(Clone, Debug)]
+pub(crate) struct LayerReader<'a> {
+    layer: Layer,
+    file: &'a [u8],
+}
+
+impl<'a> LayerReader<'a> {
+    pub fn new(layer: Layer, file: &'a [u8]) -> Self {
+        let mut file = file;
+        if let (Some(b"ID3"), Some(size)) = (file.get(..3), file.get(6..10)) {
+            // Only seven bits of each byte are used.
+            let size = size.iter().fold(0, |size, byte| size << 7 | usize::from(byte & 0x7f));
+            file = file.get(10 + size..).unwrap_or(&[]);
+        }
+        LayerReader { layer, file }
+    }
+}
+
+impl<'a> Iterator for LayerReader<'a> {
+    type Item = Result<&'a [u8]>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        // Old files can have the title at the end.
+        if self.file.is_empty() || (self.file.len() == 128 && self.file.starts_with(b"TAG")) {
+            return None;
+        }
+        let error = match Header::read(&mut BitReader::new(self.file), self.layer) {
+            Ok(header) if header.size <= self.file.len() => {
+                let (packet, rest) = self.file.split_at(header.size);
+                self.file = rest;
+                return Some(Ok(packet));
+            }
+            Ok(_) => CUT_OFF,
+            Err(error) => error,
+        };
+        // Go on with the next place that looks like a frame, and has another one after it. The
+        // start of a frame is short, so that it can also be there by chance.
+        let is_start = |i: &usize| {
+            let read = |at: usize| {
+                Header::read(&mut BitReader::new(self.file.get(at..)?), self.layer).ok()
+            };
+            let Some(header) = read(*i) else { return false };
+            let next = i + header.size;
+            next == self.file.len() || read(next).is_some_and(|next| next.is_like(&header))
+        };
+        let next = (1..self.file.len()).find(is_start).unwrap_or(self.file.len());
+        self.file = &self.file[next..];
+        Some(Err(error))
+    }
+}

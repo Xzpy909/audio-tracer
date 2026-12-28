@@ -6,6 +6,7 @@
 *.eac3 binary
 *.f32 binary
 *.mlp binary
+*.mp1 binary
 *.mp2 binary
 *.mpc binary
 *.ogg binary

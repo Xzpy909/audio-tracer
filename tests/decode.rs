@@ -3,8 +3,8 @@
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
 use audio_tracer::{
-    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, mp2, musepack, ogg, truehd, tta, vorbis, wav,
-    wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, lpcm, mp1, mp2, musepack, ogg, truehd, tta,
+    vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -41,6 +41,11 @@ fn decode_alac(file: &[u8]) -> Results {
         Some(Err(error)) => vec![Err(error)],
         None => Vec::new(),
     }
+}
+
+fn decode_mp1(file: &[u8]) -> Results {
+    let mut decoder = mp1::Decoder::new();
+    mp1::Mp1Reader::new(file).map(|packet| decoder.decode(packet?)).collect()
 }
 
 fn decode_mp2(file: &[u8]) -> Results {
@@ -129,7 +134,7 @@ fn decode_wma(file: &[u8]) -> Results {
 }
 
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 68] = [
+const FILES: [(Decode, &[u8]); 70] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -151,6 +156,8 @@ const FILES: [(Decode, &[u8]); 68] = [
     (decode_dts, data!("back-center-lossless.dts")),
     (decode_alac, data!("random-stereo.alac")),
     (decode_alac, data!("tones.alac")),
+    (decode_mp1, data!("random-stereo.mp1")),
+    (decode_mp1, data!("random-mono.mp1")),
     (decode_mp2, data!("random-stereo.mp2")),
     (decode_mp2, data!("random-mono.mp2")),
     (decode_truehd, data!("random-7.1.thd")),
@@ -261,6 +268,15 @@ fn dts_with_a_back_center() {
 fn alac() {
     // This comparison is with the decoder of Apple.
     check(decode_alac(data!("random-stereo.alac")), data!("random-stereo.alac.f32"), 0.0);
+}
+
+#[test]
+fn mp1() {
+    check(decode_mp1(data!("random-stereo.mp1")), data!("random-stereo.mp1.f32"), 1e-5);
+    check(decode_mp1(data!("random-mono.mp1")), data!("random-mono.mp1.f32"), 1e-5);
+    // The two layers do not read the frames of each other.
+    assert!(decode_mp1(data!("random-mono.mp2")).iter().all(Result::is_err));
+    assert!(decode_mp2(data!("random-mono.mp1")).iter().all(Result::is_err));
 }
 
 #[test]
@@ -609,6 +625,85 @@ fn wma_that_is_not_supported() {
     assert!(matches!(error(&wma_settings(0x162, 2, 200, &[])), DecodeError::Invalid(_)));
 }
 
+/// The samples of each channel as numbers with 24 bits.
+fn whole(frame: &Frame) -> Vec<Vec<i32>> {
+    let channel = |samples: &Vec<f32>| samples.iter().map(|s| (s * 8388608.0) as i32).collect();
+    frame.channels().iter().map(channel).collect()
+}
+
+#[test]
+fn lpcm_of_a_dvd() {
+    let decode = |packet: &[u8]| lpcm::DvdDecoder::new().decode(packet).unwrap();
+    // Three channels with 24 bits: first the upper bits of two samples each, then the lower ones
+    let mut packet = vec![0, 0x92, 0x80];
+    packet.extend([0x11, 0x12, 0x21, 0x22, 0x31, 0x32, 0x41, 0x42, 0x51, 0x52, 0x61, 0x62]);
+    packet.extend([0x13, 0x23, 0x33, 0x43, 0x53, 0x63]);
+    let frame = decode(&packet);
+    assert_eq!(frame.sample_rate(), 96000);
+    let left_right_center = [[0x111213, 0x414243], [0x212223, 0x515253], [0x313233, 0x616263]];
+    assert_eq!(whole(&frame), left_right_center);
+
+    // The same with 20 bits. Two samples share a byte for the lower ones.
+    packet[1] = 0x42;
+    packet.truncate(15);
+    packet.extend([0x12, 0x34, 0x56]);
+    let left_right_center = [[0x111210, 0x414240], [0x212220, 0x515250], [0x313230, 0x616260]];
+    assert_eq!(whole(&decode(&packet)), left_right_center);
+
+    assert_eq!(whole(&decode(&[0, 0x40, 0x80, 0xff, 0xff, 0, 0, 0xf1])), [[-16, 0x10]]);
+    assert!(lpcm::DvdDecoder::new().decode(&[0, 0xc1, 0x80, 0, 0, 0, 0]).is_err());
+    assert!(lpcm::DvdDecoder::new().decode(&[0, 1]).is_err());
+}
+
+#[test]
+fn lpcm_that_goes_on_in_the_next_packet() {
+    let mut decoder = lpcm::DvdDecoder::new();
+    let first = decoder.decode(&[0, 0x80, 0x80, 1, 2, 4]).unwrap();
+    assert!(first.is_empty());
+    let second = decoder.decode(&[0, 0x80, 0x80, 5, 3, 6, 9]).unwrap();
+    assert_eq!(whole(&second), [[0x010203, 0x040506]]);
+    // Without the packet before, the rest of it is not used.
+    decoder.reset();
+    let third = decoder.decode(&[0, 0x80, 0x80, 1, 2, 4, 5, 3, 6]).unwrap();
+    assert_eq!(third, second);
+    // A new format does not go on with the old samples either.
+    decoder.decode(&[0, 0x80, 0x80, 7]).unwrap();
+    let fourth = decoder.decode(&[0, 0, 0x80, 1, 2, 3, 4]).unwrap();
+    assert_eq!(whole(&fourth), [[0x010200, 0x030400]]);
+}
+
+#[test]
+fn lpcm_of_a_blu_ray_disc() {
+    use Speaker::*;
+    // 7.1 channels with 16 bits. The byte after the size of the samples is not used.
+    let packet = [0, 16, 0xb4, 0x40, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0x55];
+    let frame = lpcm::decode_blu_ray(&packet).unwrap();
+    assert_eq!(frame.sample_rate(), 96000);
+    let speakers = [
+        FrontLeft,
+        FrontRight,
+        FrontCenter,
+        LowFrequency,
+        BackLeft,
+        BackRight,
+        SideLeft,
+        SideRight,
+    ];
+    assert_eq!(frame.speakers(), speakers);
+    let numbers: Vec<_> = whole(&frame).iter().map(|channel| channel[0] >> 8).collect();
+    assert_eq!(numbers, [1, 2, 3, 8, 5, 6, 4, 7]);
+
+    // One channel has an empty one after it.
+    let frame = lpcm::decode_blu_ray(&[0, 6, 0x15, 0xc0, 1, 2, 3, 0, 0, 0]).unwrap();
+    assert_eq!((frame.sample_rate(), whole(&frame)), (192_000, vec![vec![0x010203]]));
+
+    // An unknown list of speakers, rate and size of samples, and packets that are cut off
+    for packet in [[0, 0, 0x21, 0x40], [0, 0, 0x32, 0x40], [0, 0, 0x31, 0], [0, 4, 0x31, 0x40]] {
+        assert!(lpcm::decode_blu_ray(&packet).is_err());
+    }
+    assert!(lpcm::decode_blu_ray(&[0, 0, 0x31]).is_err());
+}
+
 #[test]
 fn channels_go_to_their_speakers() {
     use Speaker::*;
@@ -846,6 +941,18 @@ fn random_packets_do_not_panic() {
         packet[0] = 0xff;
         packet[1] = 0xf4 | packet[1] & 9;
         let _ = decoder.decode(&packet);
+        packet[1] |= 2;
+        let _ = mp1::Decoder::new().decode(&packet);
+        let mut decoder = lpcm::DvdDecoder::new();
+        for _ in 0..4 {
+            let start = random.below(packet.len());
+            let _ = decoder.decode(&packet[start..]);
+            let mut packet = packet[start..].to_vec();
+            if let Some(size) = packet.first_mut() {
+                *size &= 7;
+            }
+            let _ = lpcm::decode_blu_ray(&packet);
+        }
         let mut file = data!("random-dst.dff")[..200].to_vec();
         file.truncate(file.windows(4).position(|name| name == b"DSTF").unwrap());
         packet[0] = packet[0] & 0x7f | 0x80;
