@@ -11,6 +11,7 @@
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
+//! - [`musepack`] for Musepack
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
@@ -34,6 +35,7 @@ pub mod caf;
 pub mod dsd;
 pub mod dts;
 pub mod mp2;
+pub mod musepack;
 pub mod ogg;
 pub mod pcm;
 pub mod truehd;
@@ -44,6 +46,7 @@ pub mod wavpack;
 
 mod bits;
 mod chunks;
+mod codes;
 mod crc;
 mod dct;
 mod error;

@@ -3,7 +3,8 @@
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
 use audio_tracer::{
-    ac3, aiff, ape, au, caf, dsd, dts, mp2, truehd, tta, vorbis, wav, wavpack, DecodeError, Frame,
+    ac3, aiff, ape, au, caf, dsd, dts, mp2, musepack, truehd, tta, vorbis, wav, wavpack,
+    DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -54,6 +55,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'M', b'A', b'C', b' ' | b'F', ..] => {
             ape::ApeFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'M', b'P', b'+', ..] | [b'M', b'P', b'C', b'K', ..] => {
+            musepack::MpcFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'T', b'T', b'A', ..] => {
             let tta = tta::TtaFile::new(&file)?;
