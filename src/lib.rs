@@ -1,5 +1,6 @@
 //! Audio decoders in pure Rust, with no dependencies and no unsafe code.
 
+pub mod ac3;
 pub mod ogg;
 pub mod pcm;
 pub mod vorbis;

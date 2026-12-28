@@ -2,7 +2,7 @@
 //!
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
-use audio_tracer::{vorbis, wav, DecodeError, Frame};
+use audio_tracer::{ac3, vorbis, wav, DecodeError, Frame};
 use std::error::Error;
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     match &file[..file.len().min(4)] {
         b"OggS" => vorbis::OggFile::new(&file)?.for_each(|frame| output.add(frame)),
+        [0x0b, 0x77, ..] => {
+            let mut decoder = ac3::Decoder::new();
+            for packet in ac3::Ac3Reader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
         _ => {
             let wav = wav::WavFile::new(&file)?;
             let decoder = wav.decoder()?;

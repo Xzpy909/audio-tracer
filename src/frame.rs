@@ -29,6 +29,8 @@ pub enum Speaker {
     TopBackLeft,
     TopBackCenter,
     TopBackRight,
+    TopSideLeft,
+    TopSideRight,
     /// Further to the side than the front left speaker.
     WideLeft,
     /// Further to the side than the front right speaker.

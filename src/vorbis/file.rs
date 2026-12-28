@@ -43,12 +43,12 @@ impl Tags {
     /// Reads the second packet of a stream. If it is damaged, the tags up to there are kept.
     fn read(packet: &[u8]) -> Self {
         let mut rest = packet.strip_prefix(b"\x03vorbis").unwrap_or(&[]);
-        let mut number = |rest: &mut &[u8]| -> Option<usize> {
+        let number = |rest: &mut &[u8]| -> Option<usize> {
             let (bytes, after) = rest.split_first_chunk()?;
             *rest = after;
             Some(u32::from_le_bytes(*bytes) as usize)
         };
-        let mut text = |rest: &mut &[u8]| -> Option<String> {
+        let text = |rest: &mut &[u8]| -> Option<String> {
             let size = number(rest)?;
             let (text, after) = rest.split_at_checked(size)?;
             *rest = after;
