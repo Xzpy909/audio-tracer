@@ -6,6 +6,7 @@
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`dts`] for DTS, also when it is packed for audio CDs
+//! - [`mp2`] for MP2, also known as MPEG audio layer II
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
 //!
 //! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
@@ -19,6 +20,7 @@
 pub mod ac3;
 pub mod alac;
 pub mod dts;
+pub mod mp2;
 pub mod ogg;
 pub mod pcm;
 pub mod vorbis;
