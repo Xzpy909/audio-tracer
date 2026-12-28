@@ -69,6 +69,38 @@ impl Speaker {
         };
         speakers.to_vec()
     }
+
+    /// The speakers for the bits of a mask, as WAV files have it.
+    pub(crate) fn named(mask: u32, channels: usize) -> Vec<Speaker> {
+        use Speaker::*;
+        const SPEAKERS: [Speaker; 18] = [
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            LowFrequency,
+            BackLeft,
+            BackRight,
+            FrontLeftOfCenter,
+            FrontRightOfCenter,
+            BackCenter,
+            SideLeft,
+            SideRight,
+            TopCenter,
+            TopFrontLeft,
+            TopFrontCenter,
+            TopFrontRight,
+            TopBackLeft,
+            TopBackCenter,
+            TopBackRight,
+        ];
+        if mask == 0 {
+            return Speaker::usual(channels);
+        }
+        let named = SPEAKERS.iter().enumerate().filter(|(i, _)| mask >> i & 1 == 1);
+        let mut speakers: Vec<_> = named.map(|(_, &speaker)| speaker).take(channels).collect();
+        speakers.resize(channels, Unknown);
+        speakers
+    }
 }
 
 /// The sound from one packet.

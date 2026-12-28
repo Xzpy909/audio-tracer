@@ -5,10 +5,13 @@
 //! - [`wav`] and [`pcm`] for WAV files, and samples without compression
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`alac`] for ALAC, also known as Apple Lossless
+//! - [`ape`] for Monkey's Audio
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
 //! - [`truehd`] for Dolby TrueHD and MLP
+//! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
+//! - [`wavpack`] for WavPack
 //!
 //! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
 //! [`Speaker`]s they are for. The channels are always in the order of WAV files. Samples can be
@@ -20,18 +23,25 @@
 
 pub mod ac3;
 pub mod alac;
+pub mod ape;
 pub mod dts;
 pub mod mp2;
 pub mod ogg;
 pub mod pcm;
 pub mod truehd;
+pub mod tta;
 pub mod vorbis;
 pub mod wav;
+pub mod wavpack;
 
 mod bits;
+mod crc;
 mod dct;
+mod dsd;
 mod error;
 mod frame;
+mod low_bits;
+mod tags;
 
 pub use error::DecodeError;
 pub use frame::{Frame, Speaker};
