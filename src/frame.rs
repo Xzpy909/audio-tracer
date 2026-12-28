@@ -1,0 +1,136 @@
+//! Decoded sound, which is the same for all formats.
+
+/// The speaker a channel is for.
+///
+/// The order is the one that WAV files use. [`Frame`] has its channels in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+#[allow(missing_docs)]
+pub enum Speaker {
+    FrontLeft,
+    FrontRight,
+    FrontCenter,
+    /// For low frequencies only.
+    LowFrequency,
+    BackLeft,
+    BackRight,
+    /// Between the center and the left speaker.
+    FrontLeftOfCenter,
+    /// Between the center and the right speaker.
+    FrontRightOfCenter,
+    BackCenter,
+    SideLeft,
+    SideRight,
+    /// Above the listener.
+    TopCenter,
+    TopFrontLeft,
+    TopFrontCenter,
+    TopFrontRight,
+    TopBackLeft,
+    TopBackCenter,
+    TopBackRight,
+    /// Further to the side than the front left speaker.
+    WideLeft,
+    /// Further to the side than the front right speaker.
+    WideRight,
+    /// The second one of two channels for low frequencies.
+    LowFrequency2,
+    /// The stream has the channel, but does not say where it belongs.
+    Unknown,
+}
+
+impl Speaker {
+    /// The usual speakers for a number of channels, if a file does not name them.
+    pub(crate) fn usual(channels: usize) -> Vec<Speaker> {
+        use Speaker::*;
+        let speakers: &[Speaker] = match channels {
+            1 => &[FrontCenter],
+            2 => &[FrontLeft, FrontRight],
+            3 => &[FrontLeft, FrontRight, FrontCenter],
+            4 => &[FrontLeft, FrontRight, BackLeft, BackRight],
+            5 => &[FrontLeft, FrontRight, FrontCenter, BackLeft, BackRight],
+            6 => &[FrontLeft, FrontRight, FrontCenter, LowFrequency, BackLeft, BackRight],
+            7 => {
+                &[FrontLeft, FrontRight, FrontCenter, LowFrequency, BackCenter, SideLeft, SideRight]
+            }
+            8 => &[
+                FrontLeft,
+                FrontRight,
+                FrontCenter,
+                LowFrequency,
+                BackLeft,
+                BackRight,
+                SideLeft,
+                SideRight,
+            ],
+            _ => return vec![Unknown; channels],
+        };
+        speakers.to_vec()
+    }
+}
+
+/// The sound from one packet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    sample_rate: u32,
+    speakers: Vec<Speaker>,
+    channels: Vec<Vec<f32>>,
+}
+
+impl Frame {
+    /// Sorts the channels by their speaker.
+    pub(crate) fn new(sample_rate: u32, speakers: &[Speaker], channels: Vec<Vec<f32>>) -> Self {
+        let mut pairs: Vec<_> = speakers.iter().copied().zip(channels).collect();
+        pairs.sort_by_key(|pair| pair.0);
+        let (speakers, channels) = pairs.into_iter().unzip();
+        Frame { sample_rate, speakers, channels }
+    }
+
+    /// Samples per second.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// The speakers the channels are for, in the same order as [`channels`](Self::channels).
+    pub fn speakers(&self) -> &[Speaker] {
+        &self.speakers
+    }
+
+    /// The samples of each channel. They are from -1 to 1, but loud sound can go a bit above.
+    pub fn channels(&self) -> &[Vec<f32>] {
+        &self.channels
+    }
+
+    /// The number of samples in each channel.
+    pub fn len(&self) -> usize {
+        self.channels.first().map_or(0, Vec::len)
+    }
+
+    /// Whether there are no samples.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The samples with one for each channel after the other.
+    pub fn to_interleaved(&self) -> Vec<f32> {
+        let mut samples = Vec::with_capacity(self.len() * self.channels.len());
+        for i in 0..self.len() {
+            samples.extend(self.channels.iter().map(|channel| channel[i]));
+        }
+        samples
+    }
+
+    /// Like [`to_interleaved`](Self::to_interleaved), as whole numbers.
+    pub fn to_i16(&self) -> Vec<i16> {
+        // The conversion limits what is out of range.
+        self.to_interleaved().iter().map(|sample| (sample * 32768.0).round() as i16).collect()
+    }
+
+    /// Only keeps the samples in this range.
+    pub(crate) fn trim(&mut self, start: usize, end: usize) {
+        for channel in &mut self.channels {
+            channel.truncate(end);
+            channel.drain(..start.min(channel.len()));
+        }
+    }
+}
