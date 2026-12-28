@@ -1,0 +1,21 @@
+[package]
+name = "audio-tracer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+description = "Audio decoders in pure Rust, with no dependencies and no unsafe code."
+license = "(MIT OR Apache-2.0) AND MIT"
+repository = "https://github.com/Xzpy909/audio-tracer"
+keywords = ["audio", "decoder", "ac3", "dts", "vorbis"]
+categories = ["multimedia::audio"]
+exclude = [".github", "CLAUDE.md"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[profile.dev]
+opt-level = 2
+
+[profile.test]
+opt-level = 2
