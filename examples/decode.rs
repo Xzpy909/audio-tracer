@@ -3,8 +3,7 @@
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
 use audio_tracer::{
-    ac3, aiff, ape, au, caf, dsd, dts, mp2, pcm, truehd, tta, vorbis, wav, wavpack, DecodeError,
-    Frame,
+    ac3, aiff, ape, au, caf, dsd, dts, mp2, truehd, tta, vorbis, wav, wavpack, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -70,10 +69,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         [b'F', b'O', b'R', b'M', ..] => {
-            decode_pcm(&*aiff::AiffFile::new(&file)?, &mut output)?;
+            aiff::AiffFile::new(&file)?.frames()?.for_each(|frame| output.add(frame));
         }
         [b'.', b's', b'n', b'd', ..] | [b'd', b'n', b's', b'.', ..] => {
-            decode_pcm(&*au::AuFile::new(&file)?, &mut output)?;
+            au::AuFile::new(&file)?.frames()?.for_each(|frame| output.add(frame));
         }
         [b'c', b'a', b'f', b'f', ..] => {
             caf::CafFile::new(&file)?.frames()?.for_each(|frame| output.add(frame))
@@ -81,7 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [b'D', b'S', b'D', b' ', ..] | [b'F', b'R', b'M', b'8', ..] => {
             dsd::DsdFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
-        _ => decode_pcm(&*wav::WavFile::new(&file)?, &mut output)?,
+        _ => wav::WavFile::new(&file)?.frames()?.for_each(|frame| output.add(frame)),
     }
     let time = start.elapsed();
 
@@ -89,13 +88,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(path) = arguments.next() {
         std::fs::write(path, output.wav())?;
     }
-    Ok(())
-}
-
-fn decode_pcm(file: &pcm::PcmFile, output: &mut Output) -> Result<(), DecodeError> {
-    let decoder = file.decoder()?;
-    let parts = file.data().chunks(4096 * decoder.block());
-    parts.for_each(|part| output.add(Ok(decoder.decode(part))));
     Ok(())
 }
 

@@ -13,7 +13,8 @@ In development. What works:
 | --- | --- |
 | WAV | Whole numbers with 8 to 32 bits, floating point, A-law and mu-law, also in RF64, BW64 and W64 files |
 | AIFF, AU | The same kinds of samples, also in AIFF-C files |
-| CAF | The same kinds of samples, and ALAC. For other formats, it gives the packets |
+| CAF | The same kinds of samples, ADPCM and ALAC. For other formats, it gives the packets |
+| ADPCM | The one of Microsoft with one or two channels, and the one of the IMA with any number: in WAV and W64 files with 3 or 4 bits, the kind for the Xbox, and the kind of Apple in AIFF and CAF files |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos is played as its 5.1 or 7.1 channels |
@@ -32,6 +33,10 @@ The sound was compared with FFmpeg 6.1, in files from its encoders and in random
 every part of a format. Vorbis, WAV and PCM were only compared in files from encoders.
 
 - AIFF, AU, CAF and W64 are identical, in about 70 real files and 300 random ones.
+- ADPCM: the one of Microsoft and the one in the files of Apple are identical to FFmpeg, in 9 real
+  files and about 190 others, most of them random. The one of the IMA in WAV files is identical to
+  libsndfile 1.2.2, in 8 real files and 50 others. FFmpeg rounds it in another way. With that way, this
+  decoder gives the same as FFmpeg, also for 3 bits and the Xbox.
 - DSD: the bits are right in 80 random DSF files and 80 DFF files. DST gives the right bits in 520
   random streams. In two real files with DST, stereo and 5.0, it is identical to FFmpeg. As in WavPack,
   the filter for normal samples is an own one.
@@ -53,11 +58,11 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 
 Damaged files give errors, and never a panic.
 
-On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS, and
-1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC, and 3 in TrueHD and TTA. A
-second of lossless DTS-HD with 7.1 channels takes about 14 milliseconds. For WavPack, it is 4 to 12
-milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the level "insane". It is
-8 for DSD, and about 80 for DST.
+On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
+and 1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC, and 3 in TrueHD and
+TTA. A second of lossless DTS-HD with 7.1 channels takes about 14 milliseconds. For WavPack, it is 4
+to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
+to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST.
 
 ### Not supported
 
@@ -72,7 +77,8 @@ milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the 
   128 others. This gives the normal DTS frame.
 - Monkey's Audio before version 3.80, and with floating point samples.
 - WavPack before version 4, and TTA with floating point samples.
-- ADPCM in WAV, AIFF, AU and CAF files.
+- ADPCM in AU files, which is the one of telephones (G.721 and G.723), and in WAV files with the highest
+  byte first. Microsoft ADPCM with more than two channels.
 - MP2 with more than two channels, and without a fixed bitrate.
 
 ### Not compared yet
@@ -80,6 +86,7 @@ milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the 
 - Vorbis files from its first days can have an old kind of curve and of codes ("floor 0" and
   "residue 0"). FFmpeg cannot make such files.
 - E-AC-3 with Dolby Atmos.
+- ADPCM of the IMA with more than two channels in WAV files. FFmpeg and libsndfile do not support it.
 - There were no real files for ALAC with more than two channels or with 32 bits, and for TrueHD with
   more than 48 kHz. They were tested with files from encoders and with random streams.
 - For Monkey's Audio, there were no real files from version 3.95 to 3.98. For 32 bits and more than two
@@ -104,6 +111,8 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   start of a packet and not two. At "extra high", a filter does not cut its samples to 16 bits.
 - Monkey's Audio from version 3.95 on: up to 3.97, "insane" uses the filter of older versions. Four of
   the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
+- ADPCM of the IMA in WAV files: a step is the sum of up to four parts, and each part is rounded.
+  FFmpeg rounds only the sum. The packets for the Xbox have 64 samples, but FFmpeg gives 65.
 - CAF and AIFF: FFmpeg writes 7.1 files with the side and the back speakers the wrong way around. This
   decoder goes by what the file says.
 - DST: a table of chances with only one entry has no numbers in the stream, but FFmpeg reads some. It
@@ -130,6 +139,7 @@ for packet in Ac3Reader::new(&file) {
 DTS, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp2::Mp2Reader`,
 `truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`,
 `dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`, `au::AuFile` and `wav::WavFile` are for whole files.
+`adpcm::Decoder` is for ADPCM packets from other containers.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
 A `f32` has room for all of a sample with up to 24 bits. Samples with 32 bits are rounded.
@@ -157,6 +167,7 @@ The decoders are new code. How the formats work was learned from these places:
 - Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
+- ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
 - DST: the crate `dst-decoder`, which follows the reference decoder of ISO/IEC 14496-3
 - The lists of speakers in CAF and AIFF files: Core Audio, compared with FFmpeg
 

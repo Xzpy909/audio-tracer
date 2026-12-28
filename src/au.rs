@@ -3,9 +3,9 @@
 //! ```no_run
 //! let file = std::fs::read("moonforge.au")?;
 //! let au = audio_tracer::au::AuFile::new(&file)?;
-//! let decoder = au.decoder()?;
-//! for part in au.data().chunks(4096 * decoder.block()) {
-//!     let frame = decoder.decode(part);
+//! for frame in au.frames()? {
+//!     let frame = frame?;
+//!     println!("{} samples for {:?}", frame.len(), frame.speakers());
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -61,6 +61,7 @@ impl<'a> AuFile<'a> {
             sample_rate,
             speakers: Speaker::usual(channels),
             data: &data[..size],
+            adpcm: None,
         }))
     }
 }
