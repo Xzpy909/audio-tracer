@@ -1,0 +1,126 @@
+//! AIFF files, also with the newer kind of samples (AIFF-C).
+//!
+//! ```no_run
+//! let file = std::fs::read("moonforge.aiff")?;
+//! let aiff = audio_tracer::aiff::AiffFile::new(&file)?;
+//! let decoder = aiff.decoder()?;
+//! for part in aiff.data().chunks(4096 * decoder.block()) {
+//!     let frame = decoder.decode(part);
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use crate::chunks::{Layout, Order};
+use crate::error::{DecodeError, Result};
+use crate::frame::Speaker;
+use crate::labels;
+use crate::pcm::{Encoding, Format, PcmFile};
+use std::ops::Deref;
+
+/// An AIFF file in memory. All that it can do is in [`PcmFile`].
+#[derive(Clone, Debug)]
+pub struct AiffFile<'a>(PcmFile<'a>);
+
+impl<'a> Deref for AiffFile<'a> {
+    type Target = PcmFile<'a>;
+
+    fn deref(&self) -> &PcmFile<'a> {
+        &self.0
+    }
+}
+
+const NO_FORMAT: DecodeError = DecodeError::Invalid("an AIFF file does not say what it holds");
+const LAYOUT: Layout = Layout { order: Order::Big, name: 4, size: 4, counted: 0, align: 2 };
+
+impl<'a> AiffFile<'a> {
+    /// Reads a file. If the file is cut off, it has the sound up to there.
+    pub fn new(file: &'a [u8]) -> Result<Self> {
+        let is_new = match (file.get(..4), file.get(8..12)) {
+            (Some(b"FORM"), Some(b"AIFF")) => false,
+            (Some(b"FORM"), Some(b"AIFC")) => true,
+            _ => return Err(DecodeError::Invalid("this is not an AIFF file")),
+        };
+        // The parts can come in any order.
+        let (mut format, mut speakers, mut sound) = (None, None, None);
+        for chunk in LAYOUT.chunks(&file[12..]) {
+            match chunk.name {
+                b"COMM" if format.is_none() => format = Some(Common::read(chunk.data, is_new)?),
+                b"CHAN" => speakers = labels::read(chunk.data),
+                b"SSND" if sound.is_none() => {
+                    let skip = Order::Big.field(chunk.data, 0, 4).unwrap_or(0) as usize;
+                    sound = chunk.data.get(8..).and_then(|data| data.get(skip..));
+                }
+                _ => {}
+            }
+        }
+        let common = format.ok_or(NO_FORMAT)?;
+        let data = match sound {
+            Some(data) => data,
+            // Files without sound do not need this part.
+            None if common.length == 0 => &[],
+            None => return Err(DecodeError::Invalid("an AIFF file has no sound")),
+        };
+        let size = common.length.saturating_mul(common.format.bytes * common.channels);
+        // Programs that write to a pipe do not know the length.
+        let size = if common.length == 0 { data.len() } else { size.min(data.len()) };
+        Ok(AiffFile(PcmFile {
+            format: common.format,
+            sample_rate: common.sample_rate,
+            speakers: speakers
+                .filter(|speakers| speakers.len() == common.channels)
+                .unwrap_or_else(|| Speaker::usual(common.channels)),
+            data: &data[..size],
+        }))
+    }
+}
+
+/// What the part with the settings says.
+struct Common {
+    format: Format,
+    sample_rate: u32,
+    channels: usize,
+    /// The samples of each channel.
+    length: usize,
+}
+
+impl Common {
+    fn read(content: &[u8], is_new: bool) -> Result<Self> {
+        let field = |start, size| Order::Big.field(content, start, size).ok_or(NO_FORMAT);
+        let channels = field(0, 2)? as usize;
+        let length = field(2, 4)? as usize;
+        let depth = field(6, 2)? as usize;
+        // A floating point number with 80 bits
+        let (exponent, mantissa) = (field(8, 2)?, field(10, 8)?);
+        let sample_rate = (mantissa as f64 * 2f64.powi(exponent as i32 - 16383 - 63)).round();
+        if channels == 0 || !(1.0..=f64::from(u32::MAX)).contains(&sample_rate) {
+            return Err(DecodeError::Invalid("the format of an AIFF file is not possible"));
+        }
+        let whole = |big_endian| {
+            let format =
+                Format { encoding: Encoding::Signed, bytes: depth.div_ceil(8), big_endian };
+            if (1..=32).contains(&depth) {
+                Ok(format)
+            } else {
+                Err(DecodeError::Unsupported("AIFF samples of this size"))
+            }
+        };
+        let other = |encoding, bytes| Ok(Format { encoding, bytes, big_endian: true });
+        let kind = if is_new { content.get(18..22).ok_or(NO_FORMAT)? } else { b"NONE" };
+        let format = match kind {
+            b"NONE" | b"twos" => whole(true),
+            b"sowt" => whole(false),
+            b"raw " => Ok(Format { encoding: Encoding::Unsigned, ..whole(true)? }),
+            b"in24" => other(Encoding::Signed, 3),
+            b"in32" => other(Encoding::Signed, 4),
+            b"42ni" => Ok(Format { encoding: Encoding::Signed, bytes: 3, big_endian: false }),
+            b"23ni" => Ok(Format { encoding: Encoding::Signed, bytes: 4, big_endian: false }),
+            b"fl32" | b"FL32" => other(Encoding::Float, 4),
+            b"fl64" | b"FL64" => other(Encoding::Float, 8),
+            b"ulaw" | b"ULAW" => other(Encoding::MuLaw, 1),
+            b"alaw" | b"ALAW" => other(Encoding::ALaw, 1),
+            b"ima4" => Err(DecodeError::Unsupported("ADPCM in an AIFF file")),
+            _ => Err(DecodeError::Unsupported("this kind of sound in an AIFF file")),
+        }?;
+        Ok(Common { format, sample_rate: sample_rate as u32, channels, length })
+    }
+}

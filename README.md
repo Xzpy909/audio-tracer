@@ -11,7 +11,9 @@ In development. What works:
 
 | Format | What is supported |
 | --- | --- |
-| WAV | Whole numbers with 8 to 32 bits, floating point, A-law and mu-law, also in RF64 files |
+| WAV | Whole numbers with 8 to 32 bits, floating point, A-law and mu-law, also in RF64, BW64 and W64 files |
+| AIFF, AU | The same kinds of samples, also in AIFF-C files |
+| CAF | The same kinds of samples, and ALAC. For other formats, it gives the packets |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos is played as its 5.1 or 7.1 channels |
@@ -22,12 +24,17 @@ In development. What works:
 | WavPack | All that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
 | Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
 | TTA | Up to 24 bits and any number of channels, also with a password |
+| DSD | DSF and DFF files, also compressed as DST. The bits can be read as they are, or as normal samples |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
 | Vorbis | In Ogg files or packets from other containers |
 
 The sound was compared with FFmpeg 6.1, in files from its encoders and in random streams that use
 every part of a format. Vorbis, WAV and PCM were only compared in files from encoders.
 
+- AIFF, AU, CAF and W64 are identical, in about 70 real files and 300 random ones.
+- DSD: the bits are right in 80 random DSF files and 80 DFF files. DST gives the right bits in 520
+  random streams. In two real files with DST, stereo and 5.0, it is identical to FFmpeg. As in WavPack,
+  the filter for normal samples is an own one.
 - WAV, PCM and ALAC are identical. ALAC was also compared with the decoder of Apple.
 - TTA is identical, in 3 real files and 240 random ones.
 - WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
@@ -49,7 +56,8 @@ Damaged files give errors, and never a panic.
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS, and
 1.2 milliseconds in AC-3 and E-AC-3. It is 1 millisecond in MP2, 2 in ALAC, and 3 in TrueHD and TTA. A
 second of lossless DTS-HD with 7.1 channels takes about 14 milliseconds. For WavPack, it is 4 to 12
-milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the level "insane".
+milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the level "insane". It is
+8 for DSD, and about 80 for DST.
 
 ### Not supported
 
@@ -64,6 +72,7 @@ milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the 
   128 others. This gives the normal DTS frame.
 - Monkey's Audio before version 3.80, and with floating point samples.
 - WavPack before version 4, and TTA with floating point samples.
+- ADPCM in WAV, AIFF, AU and CAF files.
 - MP2 with more than two channels, and without a fixed bitrate.
 
 ### Not compared yet
@@ -75,6 +84,8 @@ milliseconds, and 45 with DSD. For Monkey's Audio, it is 5 to 10, and 30 at the 
   more than 48 kHz. They were tested with files from encoders and with random streams.
 - For Monkey's Audio, there were no real files from version 3.95 to 3.98. For 32 bits and more than two
   channels, there were only the small files from the original encoder.
+
+- There were no real DSF files, and no real DFF files without DST.
 
 ### Where FFmpeg is different
 
@@ -93,6 +104,11 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   start of a packet and not two. At "extra high", a filter does not cut its samples to 16 bits.
 - Monkey's Audio from version 3.95 on: up to 3.97, "insane" uses the filter of older versions. Four of
   the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
+- CAF and AIFF: FFmpeg writes 7.1 files with the side and the back speakers the wrong way around. This
+  decoder goes by what the file says.
+- DST: a table of chances with only one entry has no numbers in the stream, but FFmpeg reads some. It
+  also does not support more than one filter in a channel, and gives other sound for packets that are
+  not compressed.
 
 In lossless DTS-HD it is the other way around: the filter for low frequencies is not the one in the
 standard. Only the one that FFmpeg has gives the sound without a loss, so this decoder has it too.
@@ -112,16 +128,16 @@ for packet in Ac3Reader::new(&file) {
 ```
 
 DTS, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp2::Mp2Reader`,
-`truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`
-and `wav::WavFile` are for whole files. ALAC comes in MP4 and CAF files, and needs the settings from
-there. For Matroska and MP4, a demuxer gives the packets.
+`truehd::TrueHdReader` and `wavpack::WavPackReader`. `vorbis::OggFile`, `ape::ApeFile`, `tta::TtaFile`,
+`dsd::DsdFile`, `caf::CafFile`, `aiff::AiffFile`, `au::AuFile` and `wav::WavFile` are for whole files.
+ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
 A `f32` has room for all of a sample with up to 24 bits. Samples with 32 bits are rounded.
 
 AC-3 and E-AC-3 make loud parts more quiet if the stream asks for it, as most players do.
 `set_compression(false)` turns that off.
 
-The example `decode` turns all of these files into WAV files, apart from ALAC:
+The example `decode` turns all of these files into WAV files:
 
 ```
 cargo run --release --example decode -- input.ac3 output.wav
@@ -141,6 +157,8 @@ The decoders are new code. How the formats work was learned from these places:
 - Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
+- DST: the crate `dst-decoder`, which follows the reference decoder of ISO/IEC 14496-3
+- The lists of speakers in CAF and AIFF files: Core Audio, compared with FFmpeg
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. The table of noise for TrueHD is
