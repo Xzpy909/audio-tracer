@@ -3,7 +3,7 @@
 //! Usage: `decode INPUT [OUTPUT]`. Without an output, it only shows what is in the file.
 
 use audio_tracer::{
-    ac3, aiff, ape, au, caf, dsd, dts, mp2, musepack, truehd, tta, vorbis, wav, wavpack,
+    ac3, aiff, ape, au, caf, dsd, dts, mp2, musepack, truehd, tta, vorbis, wav, wavpack, wma,
     DecodeError, Frame,
 };
 use std::error::Error;
@@ -83,6 +83,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'D', b'S', b'D', b' ', ..] | [b'F', b'R', b'M', b'8', ..] => {
             dsd::DsdFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [0x30, 0x26, 0xb2, 0x75, ..] => {
+            wma::WmaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         _ => wav::WavFile::new(&file)?.frames()?.for_each(|frame| output.add(frame)),
     }

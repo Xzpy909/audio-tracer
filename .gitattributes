@@ -7,5 +7,7 @@
 *.f32 binary
 *.mlp binary
 *.mp2 binary
+*.mpc binary
 *.ogg binary
 *.thd binary
+*.wma binary

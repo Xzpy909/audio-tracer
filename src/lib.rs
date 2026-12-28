@@ -16,6 +16,7 @@
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
 //! - [`wavpack`] for WavPack
+//! - [`wma`] for Windows Media Audio: Standard, Professional and Lossless
 //!
 //! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
 //! [`Speaker`]s they are for. The channels are always in the order of WAV files. Samples can be
@@ -43,7 +44,9 @@ pub mod tta;
 pub mod vorbis;
 pub mod wav;
 pub mod wavpack;
+pub mod wma;
 
+mod asf;
 mod bits;
 mod chunks;
 mod codes;
