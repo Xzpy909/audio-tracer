@@ -3,7 +3,8 @@
 //! The random files are valid streams with random settings, so that they use every part of a format.
 
 use audio_tracer::{
-    ac3, alac, ape, dts, mp2, ogg, truehd, tta, vorbis, wav, wavpack, DecodeError, Frame, Speaker,
+    ac3, aiff, alac, ape, au, caf, dsd, dts, mp2, ogg, truehd, tta, vorbis, wav, wavpack,
+    DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -101,8 +102,25 @@ fn decode_wav(file: &[u8]) -> Results {
     vec![decode()]
 }
 
+fn decode_aiff(file: &[u8]) -> Results {
+    vec![aiff::AiffFile::new(file).and_then(|file| Ok(file.decoder()?.decode(file.data())))]
+}
+
+fn decode_au(file: &[u8]) -> Results {
+    vec![au::AuFile::new(file).and_then(|file| Ok(file.decoder()?.decode(file.data())))]
+}
+
+fn decode_caf(file: &[u8]) -> Results {
+    let decode = || Ok(caf::CafFile::new(file)?.frames()?.collect());
+    decode().unwrap_or_else(|error| vec![Err(error)])
+}
+
+fn decode_dsd(file: &[u8]) -> Results {
+    dsd::DsdFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 46] = [
+const FILES: [(Decode, &[u8]); 54] = [
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -149,6 +167,14 @@ const FILES: [(Decode, &[u8]); 46] = [
     (decode_ape, data!("version-3.99-insane.ape")),
     (decode_ape, data!("random-5.1.ape")),
     (decode_ape, data!("random-32-bit.ape")),
+    (decode_aiff, data!("random-stereo.aiff")),
+    (decode_aiff, data!("random-mono.aiff")),
+    (decode_au, data!("random-stereo.au")),
+    (decode_caf, data!("random-stereo.caf")),
+    (decode_caf, data!("random-5.1.caf")),
+    (decode_wav, data!("random-stereo.w64")),
+    (decode_dsd, data!("random.dsf")),
+    (decode_dsd, data!("random-dst.dff")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -314,6 +340,71 @@ fn damaged_lossless_dts_is_played_as_normal_dts() {
 #[test]
 fn vorbis() {
     check(decode_ogg(data!("stereo.ogg")), data!("stereo.ogg.f32"), 1e-6);
+}
+
+#[test]
+fn uncompressed_files() {
+    check(decode_aiff(data!("random-stereo.aiff")), data!("random-stereo.aiff.f32"), 0.0);
+    check(decode_aiff(data!("random-mono.aiff")), data!("random-mono.aiff.f32"), 0.0);
+    check(decode_au(data!("random-stereo.au")), data!("random-stereo.au.f32"), 0.0);
+    check(decode_caf(data!("random-5.1.caf")), data!("random-5.1.caf.f32"), 0.0);
+    check(decode_wav(data!("random-stereo.w64")), data!("random-stereo.w64.f32"), 0.0);
+}
+
+#[test]
+fn caf_with_alac() {
+    // The last packet has more samples than the file.
+    check(decode_caf(data!("random-stereo.caf")), data!("random-stereo.caf.f32"), 0.0);
+    let file = caf::CafFile::new(data!("random-stereo.caf")).unwrap();
+    assert_eq!(file.codec(), b"alac");
+    let decoder = alac::Decoder::new(file.settings()).unwrap();
+    let packets: Vec<_> = file.packets().map(Result::unwrap).collect();
+    assert_eq!(packets.len(), 1);
+    assert_eq!(decoder.decode(packets[0]).unwrap().sample_rate(), file.sample_rate());
+}
+
+/// The bits of a file, with one byte for each channel after the other.
+fn bits(file: &[u8]) -> Vec<u8> {
+    let mut bits = Vec::new();
+    for packet in dsd::DsdFile::new(file).unwrap().packets() {
+        let packet = packet.unwrap();
+        for i in 0..packet[0].len() {
+            bits.extend(packet.iter().map(|channel| channel[i]));
+        }
+    }
+    bits
+}
+
+#[test]
+fn dsd() {
+    assert_eq!(bits(data!("random.dsf")), data!("random.dsf.bits"));
+    assert_eq!(bits(data!("random-dst.dff")), data!("random-dst.dff.bits"));
+    let frames = decode_dsd(data!("random-dst.dff"));
+    assert_eq!(frames.len(), 2);
+    let frame = frames[0].as_ref().unwrap();
+    assert_eq!((frame.sample_rate(), frame.len()), (352800, 4704));
+    assert_eq!(frame.speakers(), [Speaker::FrontLeft, Speaker::FrontRight]);
+}
+
+/// A part of a DFF file. Such files only have parts with an even size.
+fn dff_part(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut part = name.to_vec();
+    part.extend((data.len() as u64).to_be_bytes());
+    part.extend(data);
+    part
+}
+
+#[test]
+fn dst_gives_the_same_as_its_bits() {
+    let compressed = data!("random-dst.dff");
+    // The compressed part has 12 bytes for its head, and starts with its rate.
+    let rate = compressed.windows(4).position(|name| name == b"FRTE").unwrap();
+    let mut file = compressed[..rate - 12].to_vec();
+    file.extend(dff_part(b"DSD ", data!("random-dst.dff.bits")));
+    let join = |frames: Results| -> Vec<f32> {
+        frames.iter().flat_map(|frame| frame.as_ref().unwrap().to_interleaved()).collect()
+    };
+    assert_eq!(join(decode_dsd(&file)), join(decode_dsd(compressed)));
 }
 
 #[test]
@@ -577,12 +668,27 @@ fn random_packets_do_not_panic() {
         packet[0] = 0xff;
         packet[1] = 0xf4 | packet[1] & 9;
         let _ = decoder.decode(&packet);
+        let mut file = data!("random-dst.dff")[..200].to_vec();
+        file.truncate(file.windows(4).position(|name| name == b"DSTF").unwrap());
+        packet[0] = packet[0] & 0x7f | 0x80;
+        file.extend(dff_part(b"DSTF", &packet));
+        let _ = decode_dsd(&file);
         let mut settings = alac_packets(data!("random-stereo.alac"))[0].to_vec();
         let position = random.below(settings.len());
         settings[position] = random.below(256) as u8;
         if let Ok(decoder) = alac::Decoder::new(&settings) {
             packet[..3].copy_from_slice(&[0x20, 0, 0]);
             let _ = decoder.decode(&packet);
+        }
+        for (start, size, decode) in [
+            (&b"FORM\0\0\0\0AIFCCOMM\0\0\0\x16"[..], 60, decode_aiff as Decode),
+            (b".snd\0\0\0\x18", 200, decode_au),
+            (b"caff\0\x01\0\0desc\0\0\0\0\0\0\0\x20", 300, decode_caf),
+            (b"DSD \x0c\0\0\0\0\0\0\0fmt \x34\0\0\0\0\0\0\0", 300, decode_dsd),
+        ] {
+            let mut file = start.to_vec();
+            file.extend(&packet[..size]);
+            let _ = decode(&file);
         }
         let mut file = b"RIFF\0\0\0\0WAVEfmt \x28\0\0\0".to_vec();
         file.extend(&packet[..random.below(100)]);
