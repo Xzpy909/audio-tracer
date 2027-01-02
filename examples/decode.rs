@@ -51,6 +51,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ if input.ends_with(".dfpwm") => {
             dfpwm::DfpwmFile::new(&file).frames().for_each(|frame| output.add(frame))
         }
+        // Old ones have no sign at their start.
+        _ if [".mpc", ".mp+", ".mpp"].iter().any(|end| input.ends_with(end)) => {
+            musepack::MpcFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
         _ if input.ends_with(".g729") => {
             g729::G729File::new(&file).frames().for_each(|frame| output.add(frame))
         }
@@ -119,9 +123,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'M', b'A', b'C', b' ' | b'F', ..] => {
             ape::ApeFile::new(&file)?.frames().for_each(|frame| output.add(frame))
-        }
-        [b'M', b'P', b'+', ..] | [b'M', b'P', b'C', b'K', ..] => {
-            musepack::MpcFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'.', b'R', b'M', b'F', ..] | [b'.', b'r', b'a', 0xfd, ..] => {
             real::RealFile::new(&file)?.frames().for_each(|frame| output.add(frame))

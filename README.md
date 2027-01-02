@@ -68,7 +68,7 @@ These formats work:
 | MP1 | With one or two channels, also with the low sample rates of MPEG-2 and with "free" bitrates |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 and with "free" bitrates |
 | MP3 | With one or two channels, from 8 to 48 kHz (MPEG-1, MPEG-2 and MPEG-2.5), with constant, variable or "free" bitrates. Files play without gaps, and from any sample on |
-| Musepack | Files of version 7 and 8 (`.mpc`) |
+| Musepack | Files of version 4 to 8 (`.mpc`, `.mp+`) |
 | WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
 | WMA Professional | Up to 7.1 channels and 24 bits, in the same files |
 | WMA Lossless | Up to 7.1 channels and 24 bits, in the same files |
@@ -169,7 +169,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   they are damaged on purpose or change from one channel to two.
 - Vorbis, MP2, AC-3 and DTS differ by less than one step of 16 bits, unless the sound is far too loud.
 - E-AC-3 is the same apart from rounding. FFmpeg rounds more in some parts.
-- Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones.
+- Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones of version 7 and 8. Version 4 to 6
+  was compared with libmpcdec 1.2.2, as FFmpeg does not play them. The difference is far less than one step, in 60 random files.
 - WMA Lossless is identical, in 6 real files and 341 random ones.
 - WMA Professional differs by far less than one step of 16 bits, in 31 real files and 279 random ones.
 - XMA differs by far less than one step of 16 bits, in 5 real files and 157 of 160 random ones. In the other 3, and at
@@ -241,7 +242,8 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - LPCM of DVD-Audio with different sample rates for the front and the other channels.
 - In LPCM of DVDs: the loudness that a disc can suggest for each packet, muting, and the correction for
   sound that was stored with more treble (emphasis). FFmpeg leaves them out too.
-- Musepack before version 7.
+- Musepack before version 4, and older files with a constant bitrate or with intensity stereo. libmpcdec does not
+  play them either.
 - WMA Voice, and WMA files with copy protection.
 - WMA Professional with a mix of more than six channels at once that has no numbers in the stream. WMA
   Lossless with a second kind of codes and of filters. FFmpeg does not support them either.
@@ -262,6 +264,7 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - LPCM of DVD-Audio with more than two channels, or with 20 bits: there were no real files.
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
+- There were no real files for Musepack 4 to 6.
 - There were no real files for G.728, G.729 and DFPWM, and none with samples for SMPTE 302M.
 - There were no real files for the ADPCM of the Sound Blaster, the PlayStation, the GameCube, the 3DO and Flash.
 - Electronic Arts: `.cdata` files with four channels, and others with more than two. There were no real files.
@@ -483,7 +486,7 @@ The decoders are new code. How the formats work was learned from these places:
   FFmpeg, and was checked with the checksums of real files and the output of FFmpeg. The code is new, and the source code
   of FFmpeg was not opened for this. The tables of the arithmetic code were worked out from its output for made-up files
 - Shorten: the crate `oxideav-shorten` and public descriptions, compared with FFmpeg
-- Musepack: the crates `oxideav-musepack` and `musepack-rs`
+- Musepack: the crates `oxideav-musepack` and `musepack-rs`. Version 4 to 6: the source code of libmpcdec
 - WMA Standard: the crate `oxideav-wma`, compared with FFmpeg. The tables of numbers are not from there,
   see below
 - WMA Professional and Lossless: there is no public description. What is known about them comes mostly
@@ -532,7 +535,7 @@ The decoders are new code. How the formats work was learned from these places:
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
-from the crate `oxideav-musepack`, and those in `src/cook/tables.rs`, `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`
+from the crate `oxideav-musepack`, except for `src/musepack/old_tables.rs`, which is from libmpcdec, and those in `src/cook/tables.rs`, `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`
 from `oxideav-cook`, `oxideav-g722`, `oxideav-g7231`, `oxideav-g728`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
 the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`, and
 those in `src/amr` are from the crates `amr-nb` and `amr-wb`. Those in `src/speex/tables.rs` are from
@@ -572,6 +575,8 @@ Some parts and test files are an exception:
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack`,
   `src/cook/tables.rs`, `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
   are the two test files from `oxideav-ape`.
+- `src/musepack/old.rs` and `src/musepack/old_tables.rs` are based on libmpcdec, and are licensed under its
+  [BSD license](LICENSE-MUSEPACK) only.
 - Those in `src/hca/tables.rs` are licensed under the [MIT license of cridecoder](LICENSE-CRIDECODER) only.
 - Everything in `src/atrac9` is based on LibAtrac9 and the crate `atrac9`, and is licensed under their
   [MIT license](LICENSE-ATRAC9) only.

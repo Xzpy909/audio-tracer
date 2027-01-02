@@ -441,6 +441,8 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_caf, data!("random-stereo-ima.caf")),
     (decode_dsd, data!("random.dsf")),
     (decode_dsd, data!("random-dst.dff")),
+    (decode_musepack, data!("random-5.mpc")),
+    (decode_musepack, data!("random-6.mpc")),
     (decode_musepack, data!("random-7.mpc")),
     (decode_musepack, data!("random-8.mpc")),
     (decode_wma, data!("tones-1.wma")),
@@ -1419,6 +1421,8 @@ fn strength(samples: &[f32], frequency: f32, sample_rate: f32) -> f32 {
 
 #[test]
 fn musepack() {
+    check(decode_musepack(data!("random-5.mpc")), data!("random-5.mpc.f32"), 1e-5);
+    check(decode_musepack(data!("random-6.mpc")), data!("random-6.mpc.f32"), 1e-5);
     check(decode_musepack(data!("random-7.mpc")), data!("random-7.mpc.f32"), 1e-4);
     check(decode_musepack(data!("random-8.mpc")), data!("random-8.mpc.f32"), 1e-4);
 }
