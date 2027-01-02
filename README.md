@@ -21,9 +21,9 @@ These formats work:
 | PlayStation | Its ADPCM, in `.vag` files with one channel or packets from other containers |
 | GameCube, Wii, 3DS, Wii U | Their ADPCM and plain samples in `.brstm`, `.bcstm` and `.bfstm` files, and packets from other containers. AST files, and DTK (`.adp`) |
 | CD-ROM XA | The sound on CDs of the PlayStation and other consoles with 4 or 8 bits, in files with whole sectors (`.str`, `.xa`), with a choice of its tracks |
-| Files of games | Westwood `.aud`, Sierra `.sol`, Maxis `.xa`, Argonaut `.asf`, Cryo `.apc`, Funcom `.iss`, `.apm` (with `vs12` in the head), High Voltage `.tun`, KVAG, RSD with ADPCM of the IMA, and banks of Cunning Developments |
+| Files of games | Westwood `.aud`, Sierra `.sol`, Maxis `.xa`, Argonaut `.asf`, Cryo `.apc`, Funcom `.iss`, `.apm` (with `vs12` in the head), High Voltage `.tun`, KVAG, RSD with ADPCM of the IMA, Interplay `.acm`, and banks of Cunning Developments |
 | Electronic Arts | The sound of their files and videos with many endings (`.dct`, `.mad`, `.mpc`, `.tgq`, `.tgv`, `.vp6`, `.wve` and others): five kinds of their ADPCM, the ADPCM of the IMA, mu-law and plain samples, and `.cdata` files |
-| Videos of games | The sound of RoQ, Interplay MVE, 4X Movie, Westwood VQA, SMJPEG, THP, VMD of Sierra and Coktel Vision, GDV of Gremlin, BMV of Discworld II, PAF of Amazing Studio, RL2, SIFF, and of Wing Commander III and the AVI videos after it, with a choice of the tracks where a file can have more |
+| Videos of games | The sound of RoQ, Interplay MVE, 4X Movie, Westwood VQA, SMJPEG, THP, VMD of Sierra and Coktel Vision, GDV of Gremlin, BMV of Discworld II, PAF of Amazing Studio, RL2, SIFF, newer Smush videos of LucasArts (VIMA), and of Wing Commander III and the AVI videos after it, with a choice of the tracks where a file can have more |
 | 3DO | SDX2 and CBD2, in AIFF-C files |
 | MACE | The format of old Macintosh computers, 3:1 and 6:1, in AIFF-C files or packets from other containers |
 | DFPWM | Its newer kind (1a) with one channel, in `.dfpwm` and WAV files or packets from other containers |
@@ -70,6 +70,7 @@ These formats work:
 | WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
 | WMA Professional | Up to 7.1 channels and 24 bits, in the same files |
 | WMA Lossless | Up to 7.1 channels and 24 bits, in the same files |
+| HCOM | Files of old Macintosh computers |
 | XMA | XMA1 and XMA2 of the Xbox 360, in `.xma` files. Also WMA in `.xwma` files of games |
 | Vorbis | In Ogg files or packets from other containers |
 
@@ -223,6 +224,7 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - Files of Electronic Arts with MP3 or with the ADPCM of the PlayStation.
 - AUD files with the older kind of sound and two channels. Interplay videos with packed samples of 8 bits.
 - ADX and AHX that are encrypted.
+- The older Smush videos of LucasArts, which play several sounds at once.
 - `.acb` and `.awb` files, which hold many HCA files, and HCA packets with different sizes.
 - Bink in `.binka` files. Those of newer games have a second kind of Bink sound, which has no public
   description.
@@ -262,6 +264,7 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - There were no real files for LC3, only those from the encoder of liblc3.
 - There was only one real file for ATRAC9, with two channels. 7.1 was
   not tested, and the order of its speakers is a guess.
+- There were no real files for HCOM and for ACM of Interplay. For VIMA there was one.
 - There were no real files for AHX, SBC and HCA. All HCA files came from a generator and from the encoder of
   `cridecoder`, which is not the one of CRI.
 - XMA with more than three channels: there were no real files. For WMA Professional in `.xwma` files, there was only a
@@ -384,7 +387,7 @@ AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrRead
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
-`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `ahx::AhxFile`, `voc::VocFile`,
+`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `ahx::AhxFile`, `hcom::HcomFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
 `games::GameFile`, `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile`, `wma::WmaFile` and `wma::XmaFile` are for whole files. They all work like this:
 
@@ -481,12 +484,13 @@ The decoders are new code. How the formats work was learned from these places:
 - ADPCM of Yamaha and OKI: the crate `oxideav-adpcm`. 8SVX: the description of Electronic Arts, by way of the crate
   `oxideav-iff`. ADPCM of the GameCube: the crate `gc_adpcm`. The other kinds for old computers and consoles, and the
   files VOC, VAG, SMAF and BRSTM: public descriptions. All were compared with FFmpeg
+- HCOM: public descriptions. FFmpeg leaves out the first sample and adds some after the end, the rest is the same
 - CD-ROM XA: the crate `cdrom-xa`. The other files of games: public descriptions. The changes that the codes of Interplay
   and Sierra stand for were worked out from the output of FFmpeg for made-up packets, and how 4X Movie, Argonaut, Cunning
   Developments, Electronic Arts, Funcom and others store their sound from the output for real files.
-  For the videos VMD, GDV, BMV, PAF, RL2, SIFF and those of Origin, there is hardly any public description. How they work
+  For ACM, VIMA and the videos VMD, GDV, BMV, PAF, RL2, SIFF and those of Origin, there is hardly any public description. How they work
   was mostly known from FFmpeg and then checked with its output for real and made-up files. The code is new, the source
-  code of FFmpeg was not opened for this, and the tables of VMD and GDV were worked out from its output
+  code of FFmpeg was not opened for this, and the tables of VMD, GDV and VIMA were worked out from its output
 - MACE: there is no public description. How it calculates, with a few fixed numbers, was known from the decoder of FFmpeg
   and then checked with its output. The code is new, and its source code was not opened for this. The two tables were
   worked out from the output of FFmpeg for made-up files

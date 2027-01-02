@@ -20,6 +20,7 @@
 //! - [`g722`] and [`gsm`] for these formats of telephones
 //! - [`g7231`], [`g728`] and [`g729`] for these formats of calls
 //! - [`games`] for the sound in many kinds of files of games
+//! - [`hcom`] for HCOM, sound of old Macintosh computers
 //! - [`ilbc`] for iLBC, a format for calls over the internet
 //! - [`lc3`] for LC3, the sound of Bluetooth LE Audio, and LC3plus
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs, and [`aob`] for the files of
@@ -84,6 +85,7 @@ pub mod g729;
 pub mod games;
 pub mod gsm;
 pub mod hca;
+pub mod hcom;
 pub mod ilbc;
 pub mod lc3;
 pub mod lpcm;
