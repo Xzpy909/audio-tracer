@@ -7,9 +7,9 @@ use audio_tracer::{
     ac3, adpcm, adx, ahx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd,
     dts, g722, g7231, g728, g729,
     games::{self, GameFile},
-    gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten, smacker,
-    smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
-    Speaker,
+    gsm, hca, hcom, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten,
+    smacker, smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError,
+    Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -226,6 +226,10 @@ fn decode_wma(file: &[u8]) -> Results {
 
 fn decode_xma(file: &[u8]) -> Results {
     wma::XmaFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_hcom(file: &[u8]) -> Results {
+    hcom::HcomFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_ahx(file: &[u8]) -> Results {
@@ -557,6 +561,9 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_game, data!("random.rl2")),
     (decode_game, data!("random.vb")),
     (decode_game, data!("random-wc3.mve")),
+    (decode_game, data!("random-stereo.znm")),
+    (decode_game, data!("random-stereo.acm")),
+    (decode_hcom, data!("random.hcom")),
     (decode_brstm, data!("random-stereo.bcstm")),
     (decode_brstm, data!("random-stereo.bfstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
@@ -2032,10 +2039,17 @@ fn sound_of_game_videos() {
     check(decode_game(data!("random.rl2")), data!("random.rl2.f32"), 0.0);
     check(decode_game(data!("random.vb")), data!("random.vb.f32"), 0.0);
     check(decode_game(data!("random-wc3.mve")), data!("random-wc3.mve.f32"), 0.0);
+    check(decode_game(data!("random-stereo.znm")), data!("random-stereo.znm.f32"), 0.0);
+}
+
+#[test]
+fn hcom() {
+    check(decode_hcom(data!("random.hcom")), data!("random.hcom.f32"), 0.0);
 }
 
 #[test]
 fn sound_of_games() {
+    check(decode_game(data!("random-stereo.acm")), data!("random-stereo.acm.f32"), 0.0);
     check(decode_game(data!("random-ima.aud")), data!("random-ima.aud.f32"), 0.0);
     check(decode_game(data!("random-packed.aud")), data!("random-packed.aud.f32"), 0.0);
     check(decode_game(data!("random-8bit.sol")), data!("random-8bit.sol.f32"), 0.0);

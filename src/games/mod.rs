@@ -13,6 +13,7 @@
 //! Some games have a module of their own: [`adx`](crate::adx), [`bink`](crate::bink),
 //! [`brstm`](crate::brstm), [`hca`](crate::hca), [`smacker`](crate::smacker) and [`vag`](crate::vag).
 
+mod acm;
 mod argonaut;
 mod bmv;
 mod cd_xa;
@@ -27,6 +28,7 @@ mod paf;
 mod plain;
 mod roq;
 mod sierra;
+mod smush;
 mod thp;
 mod vmd;
 mod westwood;
@@ -39,6 +41,8 @@ use crate::frame::{Frame, Speaker};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Kind {
+    /// Sound of Interplay, which ends with `.acm`.
+    Acm,
     /// Sound of High Voltage Software, which ends with `.tun` or `.pcm`.
     Alp,
     /// Sound with `vs12` in its head, which ends with `.apm`.
@@ -90,6 +94,9 @@ pub enum Kind {
     Siff,
     /// SMJPEG videos, which end with `.mjpg`.
     Smjpeg,
+    /// Videos of LucasArts, which end with `.san` and `.znm`. Older ones have other sound, which is not
+    /// supported.
+    Smush,
     /// Videos of the GameCube and the Wii, which end with `.thp`.
     Thp,
     /// Videos of Sierra and Coktel Vision, which end with `.vmd`.
@@ -132,6 +139,7 @@ impl<'a> Sound<'a> {
 /// The decoders. They give samples with 16 bits for each channel.
 #[derive(Clone, Debug)]
 enum Decoder {
+    Acm(acm::Decoder),
     Argonaut(argonaut::Decoder),
     Bmv(bmv::Decoder),
     CdXa(cd_xa::Decoder),
@@ -146,6 +154,7 @@ enum Decoder {
     Plain(plain::Decoder),
     Roq(roq::Decoder),
     Sierra(sierra::Decoder),
+    Smush(smush::Decoder),
     Thp(thp::Decoder),
     Vmd(vmd::Decoder),
     Westwood(westwood::Decoder),
@@ -171,6 +180,7 @@ impl<'a> GameFile<'a> {
             .ok_or(DecodeError::Invalid("this is not a file of a game that is supported"))?;
         let one = |sound: Result<Sound<'a>>| Ok((1, sound?));
         let (tracks, sound) = match kind {
+            Kind::Acm => one(acm::read(file)),
             Kind::Alp => one(ima::read_alp(file)),
             Kind::Apm => one(ima::read_apm(file)),
             Kind::Argonaut => one(argonaut::read(file)),
@@ -195,6 +205,7 @@ impl<'a> GameFile<'a> {
             Kind::Sierra => one(sierra::read(file)),
             Kind::Siff => one(plain::read_siff(file)),
             Kind::Smjpeg => one(ima::read_smjpeg(file)),
+            Kind::Smush => one(smush::read(file)),
             Kind::Thp => one(thp::read(file)),
             Kind::Vmd => one(vmd::read(file)),
             Kind::Vqa => one(westwood::read_vqa(file)),
@@ -241,6 +252,7 @@ impl<'a> GameFile<'a> {
                 return None;
             }
             let samples = match &mut decoder {
+                Decoder::Acm(decoder) => decoder.decode(packet),
                 Decoder::Argonaut(decoder) => decoder.decode(packet),
                 Decoder::Bmv(decoder) => decoder.decode(packet),
                 Decoder::CdXa(decoder) => decoder.decode(packet),
@@ -255,6 +267,7 @@ impl<'a> GameFile<'a> {
                 Decoder::Plain(decoder) => decoder.decode(packet),
                 Decoder::Roq(decoder) => decoder.decode(packet),
                 Decoder::Sierra(decoder) => decoder.decode(packet),
+                Decoder::Smush(decoder) => decoder.decode(packet),
                 Decoder::Thp(decoder) => decoder.decode(packet),
                 Decoder::Vmd(decoder) => decoder.decode(packet),
                 Decoder::Westwood(decoder) => decoder.decode(packet),
@@ -282,6 +295,8 @@ impl Kind {
             [b'S', b'I', b'F', b'F', _, _, _, _, b'S', b'O', b'U', b'N', ..] => Kind::Siff,
             [0x94, 0x19, 0x11, 0x29, ..] => Kind::Gremlin,
             [b'F', b'O', b'R', b'M', _, _, _, _, b'W', b'V', b'Q', b'A', ..] => Kind::Vqa,
+            [0x97, 0x28, 3, 1, ..] => Kind::Acm,
+            [b'S', b'A', b'N', b'M', _, _, _, _, b'S', b'H', b'D', b'R', ..] => Kind::Smush,
             [b'A', b'L', b'P', b' ', ..] => Kind::Alp,
             [0, 0x20, ..] if file.get(20..24) == Some(b"vs12") => Kind::Apm,
             [b'A', b'S', b'F', 0, ..] => Kind::Argonaut,
