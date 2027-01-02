@@ -39,6 +39,7 @@ These formats work:
 | Speex | All modes with 8, 16 and 32 kHz and one or two channels, in Ogg files (`.spx`) or packets from other containers |
 | SBC | The sound of Bluetooth headphones, with one or two channels, and its kind for calls (mSBC) |
 | LC3 | The sound of Bluetooth LE Audio, with 8 to 48 kHz. Also LC3plus: its shorter packets, and the high resolution with 48 and 96 kHz. In `.lc3` files of liblc3 or packets from other containers |
+| LDAC | The format of Sony for Bluetooth headphones, with one or two channels and 44.1 to 96 kHz, as packets that follow each other |
 | ADX | The older format of CRI for games, in `.adx` files and packets from `.sfd` videos |
 | AHX | The format of CRI for speech in games, in `.ahx` and `.adx` files |
 | HCA | The newer format of CRI for games, in `.hca` files with up to 16 channels, also encrypted |
@@ -114,6 +115,9 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - LC3 differs by far less than one step of 16 bits from liblc3 1.1.3, in 165 files from its encoder with all
   sample rates and lengths, some of them damaged, and in 10,000 random packets, where both find the same
   errors. They also make up lost packets in the same way.
+- LDAC could not be compared with another decoder, because none is public. Sound from the encoder of Sony, at all its
+  sample rates, bitrates and kinds of channels, comes out like it went in. At the highest bitrate, a tone stays 88 to 100 dB
+  above the difference.
 - SBC differs by up to 5 steps of 16 bits, and by one on average, in files from the encoder of FFmpeg and in
   64 random streams with all settings. FFmpeg calculates with 16 bits there, and this decoder more exactly.
 - ADX is identical, in the sound of 3 real videos and in files from the encoder of FFmpeg.
@@ -186,7 +190,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
 ALAC and Shorten, 2 to 8 in MPEG-4 ALS, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, and SBC, HCA, Cook, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, LDAC 2, and SBC, HCA, Cook, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -262,6 +266,8 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - There were no real files for CD-ROM XA with 8 bits, and no other program that plays it.
 - There were no real files for iLBC. How lost packets are made up was not compared with another program.
 - There were no real files for LC3, only those from the encoder of liblc3.
+- There were no packets of a real device for LDAC, and the encoder of Sony does not use two of the four ways to share the
+  bits between the bands. Packets with more settings are not supported, as the encoder can not make them.
 - There was only one real file for ATRAC9, with two channels. 7.1 was
   not tested, and the order of its speakers is a guess.
 - There were no real files for HCOM and for ACM of Interplay. For VIMA there was one.
@@ -383,7 +389,7 @@ for packet in Ac3Reader::new(&file) {
 }
 ```
 
-AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `mp1::Mp1Reader`,
+AMR, DTS, LDAC, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `ldac::LdacReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
@@ -505,6 +511,8 @@ The decoders are new code. How the formats work was learned from these places:
 - G.729: the crates `sipnab-g729` and `oxideav-g729`
 - iLBC: RFC 3951, by way of the crate `oxideav-ilbc`, compared with FFmpeg
 - LC3: the source code of liblc3
+- LDAC: the source code of libldac, the encoder of Sony. The decoder is new and does the opposite. Sony says that its
+  [certification](https://www.sony.net/Products/LDAC/aosp/) is needed to use LDAC in products
 - SBC: the A2DP specification of Bluetooth, by way of the crate `mini_sbc`
 - ADX: public descriptions, compared with FFmpeg
 - AHX: public descriptions. The crate `ahx-rs` was only used for its test file
@@ -524,7 +532,7 @@ from the crate `oxideav-musepack`, and those in `src/cook/tables.rs`, `src/g722.
 from `oxideav-cook`, `oxideav-g722`, `oxideav-g7231`, `oxideav-g728`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
 the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`, and
 those in `src/amr` are from the crates `amr-nb` and `amr-wb`. Those in `src/speex/tables.rs` are from
-libspeex, those in `src/lc3` from liblc3, and those in `src/atrac9/tables.rs` from the crate `atrac9`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
+libspeex, those in `src/lc3` from liblc3, those in `src/ldac.rs` from libldac, and those in `src/atrac9/tables.rs` from the crate `atrac9`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
 
 MP3 comes from mp3-tracer, which has the same license. The values of its codes were taken from minimp3,
 which is available under CC0. The table of its last filter is the one of MP2.
@@ -568,4 +576,4 @@ Some parts and test files are an exception:
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
   [Apache License, Version 2.0](LICENSE-APACHE) only. So are `src/objects/metadata.rs`,
   `src/objects/renderer.rs`, `src/ac3/objects.rs`, `src/ac3/filter_bank.rs` and
-  `src/ac3/object_tables.rs`, and everything in `src/amr`, in `src/lc3` and, apart from the tables, in `src/g729`. See [NOTICE](NOTICE).
+  `src/ac3/object_tables.rs`, and everything in `src/amr`, in `src/lc3`, in `src/ldac.rs` and, apart from the tables, in `src/g729`. See [NOTICE](NOTICE).

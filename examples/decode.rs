@@ -8,8 +8,8 @@ use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
     ac3, adx, ahx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729,
-    games, gsm, hca, hcom, ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf,
-    speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    games, gsm, hca, hcom, ilbc, lc3, ldac, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker,
+    smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -181,6 +181,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         [0x9c, ..] | [0xad, 0, 0, ..] => {
             let mut decoder = sbc::Decoder::new();
             for packet in sbc::SbcReader::new(&file) {
+                output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
+        [0xaa, 0..=0x77, ..] => {
+            let mut decoder = ldac::Decoder::new();
+            for packet in ldac::LdacReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
         }

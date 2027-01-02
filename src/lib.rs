@@ -23,6 +23,7 @@
 //! - [`hcom`] for HCOM, sound of old Macintosh computers
 //! - [`ilbc`] for iLBC, a format for calls over the internet
 //! - [`lc3`] for LC3, the sound of Bluetooth LE Audio, and LC3plus
+//! - [`ldac`] for LDAC, the format of Sony for Bluetooth headphones
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs, and [`aob`] for the files of
 //!   DVD-Audio
 //! - [`mace`] for MACE, a format of old Macintosh computers, in AIFF-C files
@@ -88,6 +89,7 @@ pub mod hca;
 pub mod hcom;
 pub mod ilbc;
 pub mod lc3;
+pub mod ldac;
 pub mod lpcm;
 pub mod mace;
 pub mod mp1;
