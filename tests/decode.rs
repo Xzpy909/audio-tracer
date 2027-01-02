@@ -5,8 +5,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
     ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2,
-    mp3, musepack, ogg, sbc, shorten, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
-    Frame, Speaker,
+    mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma,
+    DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -218,6 +218,17 @@ fn decode_amr(file: &[u8]) -> Results {
     reader.map(|packet| decoder.decode(packet?)).collect()
 }
 
+fn decode_speex(file: &[u8]) -> Results {
+    let file = speex::SpeexFile::new(file);
+    file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+/// Takes the file for packets, as damage would not get past the checksums of Ogg.
+fn decode_speex_pieces(file: &[u8]) -> Results {
+    let mut decoder = speex::Decoder::new(speex::Band::UltraWide);
+    file.chunks(150).map(|packet| decoder.decode(packet)).collect()
+}
+
 /// The files for the tests with damage.
 const FILES: &[(Decode, &[u8])] = &[
     (decode_ac3, data!("random-stereo.ac3")),
@@ -315,6 +326,12 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_bink, data!("random-stereo-dct.bik")),
     (decode_bink, data!("random-stereo-rdft.bik")),
     (decode_bink, data!("random-mono-old.bik")),
+    (decode_speex, data!("random-narrow.spx")),
+    (decode_speex_pieces, data!("random-narrow.spx")),
+    (decode_speex_pieces, data!("random-ultra-wide.spx")),
+    (decode_speex, data!("random-wide.spx")),
+    (decode_speex, data!("random-ultra-wide.spx")),
+    (decode_speex, data!("tones.spx")),
     (decode_smacker, data!("random-stereo.smk")),
     (decode_smacker, data!("random-mono.smk")),
     (decode_amr, data!("tones.amr")),
@@ -431,6 +448,25 @@ fn smacker() {
 fn amr() {
     check(decode_amr(data!("tones.amr")), data!("tones.amr.f32"), 0.0);
     check(decode_amr(data!("tones.awb")), data!("tones.awb.f32"), 0.0);
+}
+
+#[test]
+fn speex() {
+    check(decode_speex(data!("random-narrow.spx")), data!("random-narrow.spx.f32"), 1e-5);
+    check(decode_speex(data!("random-wide.spx")), data!("random-wide.spx.f32"), 1e-5);
+    check(decode_speex(data!("random-ultra-wide.spx")), data!("random-ultra-wide.spx.f32"), 1e-5);
+    check(decode_speex(data!("tones.spx")), data!("tones.spx.f32"), 1e-5);
+}
+
+#[test]
+fn speex_makes_up_missing_packets() {
+    let mut decoder = speex::Decoder::new(speex::Band::Wide);
+    // A frame in the mode for voices, without a band above.
+    let frame = decoder.decode(&[0x0f, 0x5a, 0x31, 0x86, 0xf4, 0x00]).unwrap();
+    assert_eq!(frame.len(), 320);
+    let missing = decoder.conceal();
+    assert_eq!(missing.len(), 320);
+    assert!(missing.channels()[0].iter().any(|sample| sample.abs() > 1e-4));
 }
 
 #[test]

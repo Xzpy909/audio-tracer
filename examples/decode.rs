@@ -8,7 +8,7 @@ use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
     ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, mp1, mp2, mp3, musepack,
-    sbc, shorten, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
+    sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -49,6 +49,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ if input.ends_with(".gsm") => {
             gsm::GsmFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'O', b'g', b'g', b'S', ..] if speex::SpeexFile::new(&file).is_ok() => {
+            speex::SpeexFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'O', b'g', b'g', b'S', ..] => {
             vorbis::OggFile::new(&file)?.frames().for_each(|frame| output.add(frame))

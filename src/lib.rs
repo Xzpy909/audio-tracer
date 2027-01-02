@@ -21,6 +21,7 @@
 //! - [`musepack`] for Musepack
 //! - [`sbc`] for SBC, the sound of Bluetooth headphones
 //! - [`shorten`] for Shorten
+//! - [`speex`] for Speex, a format for voices from before Opus
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
@@ -71,6 +72,7 @@ pub mod pcm;
 pub mod sbc;
 pub mod shorten;
 pub mod smacker;
+pub mod speex;
 pub mod truehd;
 pub mod tta;
 pub mod vorbis;
