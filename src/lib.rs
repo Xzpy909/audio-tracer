@@ -5,6 +5,7 @@
 //! - [`wav`], [`aiff`], [`au`] and [`pcm`] for these files, and samples without compression
 //! - [`adpcm`] for the ADPCM of Microsoft, of the IMA, of telephones (G.726) and of old computers and consoles
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
+//! - [`ac4`] for AC-4, a newer format of Dolby for television and streaming
 //! - [`adx`], [`ahx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`als`] for MPEG-4 ALS, a lossless format
@@ -62,6 +63,7 @@
 //! afterwards.
 
 pub mod ac3;
+pub mod ac4;
 pub mod adpcm;
 pub mod adx;
 pub mod ahx;

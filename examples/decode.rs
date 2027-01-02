@@ -7,9 +7,10 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, ahx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, dv, g722, g729,
-    games, gsm, hca, hcom, ilbc, lc3, ldac, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker,
-    smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    ac3, ac4, adx, ahx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, dv, g722,
+    g729, games, gsm, hca, hcom, ilbc, lc3, ldac, mp1, mp2, mp3, musepack, real, sbc, shorten,
+    smacker, smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError,
+    Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -79,6 +80,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             reader.for_each(|packet| output.add(packet.and_then(|packet| decoder.decode(packet))));
         }
         [0x1c, 0xcc, ..] => lc3::Lc3File::new(&file)?.frames().for_each(|frame| output.add(frame)),
+        [0xac, 0x40 | 0x41, ..] => {
+            ac4::Ac4File::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [_, _, _, _, b'f', b't', b'y', b'p'] if ac4::Ac4File::new(&file).is_ok() => {
+            ac4::Ac4File::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
         [0x0b, 0x77, ..] => {
             let mut decoder = ac3::Decoder::new();
             decoder.set_objects(has_room);

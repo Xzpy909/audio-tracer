@@ -18,7 +18,7 @@
 mod allocation;
 mod codebooks;
 mod extension;
-mod filter_bank;
+pub(crate) mod filter_bank;
 mod header;
 mod mantissas;
 mod object_tables;
