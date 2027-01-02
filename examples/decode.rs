@@ -145,7 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [b'M', b'M', b'M', b'D', ..] => {
             smaf::SmafFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
-        [b'R', b'S', b'T', b'M', ..] => {
+        [b'R' | b'C' | b'F', b'S', b'T', b'M', ..] => {
             brstm::BrstmFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'F', b'O', b'R', b'M', ..] if svx::SvxFile::new(&file).is_ok() => {

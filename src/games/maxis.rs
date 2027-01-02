@@ -12,7 +12,7 @@ pub(super) fn read(file: &[u8]) -> Result<Sound<'_>> {
     let data = file.get(24..).ok_or(CUT_OFF)?;
     let packets = data.chunks(15 * channels * 64).collect();
     let decoder = AnyDecoder::Maxis(Decoder { last: vec![[0; 2]; channels] });
-    Ok(Sound { sample_rate, channels, packets, decoder })
+    Ok(Sound::new(sample_rate, channels, packets, decoder))
 }
 
 #[derive(Clone, Debug)]

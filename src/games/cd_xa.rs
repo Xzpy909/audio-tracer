@@ -33,7 +33,7 @@ pub(super) fn read(file: &[u8], track: usize) -> Result<(usize, Sound<'_>)> {
     let sample_rate = if kind & 4 == 0 { 37800 } else { 18900 };
     let is_wide = kind & 0x10 != 0;
     let decoder = AnyDecoder::CdXa(Decoder { is_wide, last: vec![[0; 2]; channels] });
-    Ok((tracks.len(), Sound { sample_rate, channels, packets, decoder }))
+    Ok((tracks.len(), Sound::new(sample_rate, channels, packets, decoder)))
 }
 
 #[derive(Clone, Debug)]

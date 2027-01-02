@@ -485,6 +485,23 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_game, data!("random-mono.roq")),
     (decode_game, data!("random-stereo.mve")),
     (decode_game, data!("random-stereo.thp")),
+    (decode_game, data!("random.tun")),
+    (decode_game, data!("random-alp.pcm")),
+    (decode_game, data!("random.apm")),
+    (decode_game, data!("random.apc")),
+    (decode_game, data!("random-stereo.kvag")),
+    (decode_game, data!("random-mono.iss")),
+    (decode_game, data!("random-stereo.iss")),
+    (decode_game, data!("random.smjpeg")),
+    (decode_game, data!("random-radp.rsd")),
+    (decode_game, data!("random-tracks.4xm")),
+    (decode_game, data!("random-stereo.asf")),
+    (decode_game, data!("random.ast")),
+    (decode_game, data!("random-dtk.adp")),
+    (decode_game, data!("random-stereo.bnk")),
+    (decode_game, data!("random-stereo.vqa")),
+    (decode_brstm, data!("random-stereo.bcstm")),
+    (decode_brstm, data!("random-stereo.bfstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
     (decode_voc, data!("random.voc")),
     (decode_smaf, data!("random.mmf")),
@@ -1589,6 +1606,8 @@ fn old_adpcm() {
     check(decode_aiff(data!("random-cbd2.aifc")), data!("random-cbd2.aifc.f32"), 0.0);
     check(decode_vag(data!("random.vag")), data!("random.vag.f32"), 0.0);
     check(decode_brstm(data!("random-stereo.brstm")), data!("random-stereo.brstm.f32"), 0.0);
+    check(decode_brstm(data!("random-stereo.bcstm")), data!("random-stereo.bcstm.f32"), 0.0);
+    check(decode_brstm(data!("random-stereo.bfstm")), data!("random-stereo.bfstm.f32"), 0.0);
     check(decode_smaf(data!("random.mmf")), data!("random.mmf.f32"), 0.0);
     check(decode_flash(data!("random-flash.adpcm")), data!("random-flash.adpcm.f32"), 0.0);
 
@@ -1865,12 +1884,29 @@ fn sound_of_games() {
     check(decode_game(data!("random-mono.roq")), data!("random-mono.roq.f32"), 0.0);
     check(decode_game(data!("random-stereo.mve")), data!("random-stereo.mve.f32"), 0.0);
     check(decode_game(data!("random-stereo.thp")), data!("random-stereo.thp.f32"), 0.0);
+    check(decode_game(data!("random.tun")), data!("random.tun.f32"), 0.0);
+    check(decode_game(data!("random-alp.pcm")), data!("random-alp.pcm.f32"), 0.0);
+    check(decode_game(data!("random.apm")), data!("random.apm.f32"), 0.0);
+    check(decode_game(data!("random.apc")), data!("random.apc.f32"), 0.0);
+    check(decode_game(data!("random-stereo.kvag")), data!("random-stereo.kvag.f32"), 0.0);
+    check(decode_game(data!("random-mono.iss")), data!("random-mono.iss.f32"), 0.0);
+    check(decode_game(data!("random-stereo.iss")), data!("random-stereo.iss.f32"), 0.0);
+    check(decode_game(data!("random.smjpeg")), data!("random.smjpeg.f32"), 0.0);
+    check(decode_game(data!("random-radp.rsd")), data!("random-radp.rsd.f32"), 0.0);
+    check(decode_game(data!("random-tracks.4xm")), data!("random-tracks.4xm.f32"), 0.0);
+    check(decode_game(data!("random-stereo.asf")), data!("random-stereo.asf.f32"), 0.0);
+    check(decode_game(data!("random.ast")), data!("random.ast.f32"), 0.0);
+    check(decode_game(data!("random-dtk.adp")), data!("random-dtk.adp.f32"), 0.0);
+    check(decode_game(data!("random-stereo.bnk")), data!("random-stereo.bnk.f32"), 0.0);
+    check(decode_game(data!("random-stereo.vqa")), data!("random-stereo.vqa.f32"), 0.0);
 
     let file = data!("random-tracks.str");
     let (first, second) = (GameFile::new(file).unwrap(), GameFile::with_track(file, 1).unwrap());
     assert_eq!((first.kind(), first.tracks()), (games::Kind::CdXa, 2));
     assert!(first.frames().ne(second.frames()));
     assert!(GameFile::with_track(file, 2).is_err());
+    let other = GameFile::with_track(data!("random-tracks.4xm"), 1).unwrap();
+    assert_eq!((other.tracks(), other.speakers().len(), other.frames().count()), (2, 1, 3));
     // Samples with 8 bits
     let mut wide = file[..2352].to_vec();
     wide[19] = 0x10;

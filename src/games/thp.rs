@@ -44,7 +44,7 @@ pub(super) fn read(file: &[u8]) -> Result<Sound<'_>> {
         size = next;
     }
     let decoder = AnyDecoder::Thp(Decoder { channels });
-    Ok(Sound { sample_rate: sample_rate as u32, channels, packets, decoder })
+    Ok(Sound::new(sample_rate as u32, channels, packets, decoder))
 }
 
 #[derive(Clone, Debug)]
