@@ -4,10 +4,10 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, brstm, caf, cook, dsd, dts, g722, g7231, g728,
-    g729, gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten, smacker,
-    smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
-    Speaker,
+    ac3, adpcm, adx, aiff, alac, amr, aob, ape, au, bink, brstm, caf, cook, dsd, dts, g722, g7231,
+    g728, g729, gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten,
+    smacker, smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError,
+    Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -44,6 +44,10 @@ fn decode_alac(file: &[u8]) -> Results {
         Some(Err(error)) => vec![Err(error)],
         None => Vec::new(),
     }
+}
+
+fn decode_aob(file: &[u8]) -> Results {
+    aob::AobFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_brstm(file: &[u8]) -> Results {
@@ -458,6 +462,7 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_wav, data!("random-dk4.wav")),
     (decode_wav, data!("random-dk3.wav")),
     (decode_aiff, data!("random-sdx2.aifc")),
+    (decode_aob, data!("random-5.1.aob")),
     (decode_vag, data!("random.vag")),
     (decode_brstm, data!("random-stereo.brstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
@@ -1262,6 +1267,31 @@ fn lpcm_that_goes_on_in_the_next_packet() {
     decoder.decode(&[0, 0x80, 0x80, 7]).unwrap();
     let fourth = decoder.decode(&[0, 0, 0x80, 1, 2, 3, 4]).unwrap();
     assert_eq!(whole(&fourth), [[0x010200, 0x030400]]);
+}
+
+#[test]
+fn dvd_audio() {
+    // 24 bits for the three front channels, and 20 for the others
+    check(decode_aob(data!("random-5.1.aob")), data!("random-5.1.aob.f32"), 0.0);
+
+    // The same file format with MLP, which goes on in the next packets
+    let stream = data!("random-5.1.mlp");
+    let mut file = vec![0, 0, 1, 0xba, 0x44, 0, 4, 0, 4, 1, 1, 0x89, 0xc3, 0xf8];
+    for part in stream.chunks(701) {
+        file.extend([0, 0, 1, 0xbd]);
+        file.extend((part.len() as u16 + 10).to_be_bytes());
+        file.extend([0x81, 0, 0, 0xa1, 0, 0, 3, 0, 0, 0]);
+        file.extend(part);
+    }
+    assert!(interleaved(decode_aob(&file)) == interleaved(decode_truehd(stream)));
+
+    let decode = |head: &[u8]| lpcm::DvdAudioDecoder::new().decode(head).map(|frame| frame.len());
+    assert_eq!(decode(&[0xa0, 0, 0, 7, 0, 0, 0x10, 0x0f, 0x1f, 0, 1, 0, 0, 0, 0]), Ok(0));
+    assert_eq!(decode(&[0xa0, 0, 0, 7, 0, 0, 0x10, 0x0f, 0x1f, 0, 0, 1, 2, 3, 4]), Ok(2));
+    let other_rates = [0xa0, 0, 0, 7, 0, 0, 0x10, 0x00, 0x10, 0, 12];
+    assert!(matches!(decode(&other_rates), Err(DecodeError::Unsupported(_))));
+    assert!(decode(&[0xa0, 0, 0, 7, 0, 0, 0x10, 0x0f, 0x1f, 0, 21]).is_err());
+    assert!(decode(&[0xa0, 0, 0, 9, 0]).is_err());
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! The samples without compression in DVDs and Blu-ray discs, also known as LPCM.
 //!
+//! DVD-Audio discs have AOB files, which [`AobFile`](crate::aob::AobFile) reads.
+//!
 //! The packets have a few bytes with settings before the samples, and both kinds of discs have
 //! their own order of bytes and channels. The packets come from a demuxer.
 //!
@@ -18,13 +20,14 @@
 use crate::bits::TOO_SHORT;
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
+use crate::truehd::old_speakers;
 
 const NO_DEPTH: DecodeError = DecodeError::Invalid("the LPCM samples have no known size");
 const NO_RATE: DecodeError = DecodeError::Invalid("the LPCM samples have no known sample rate");
 
 /// Decodes the packets of a DVD with video, one after the other.
 ///
-/// DVD-Audio has other packets, which this decoder does not know.
+/// DVD-Audio has other packets, which are for [`DvdAudioDecoder`].
 #[derive(Clone, Debug, Default)]
 pub struct DvdDecoder {
     format: Option<DvdFormat>,
@@ -112,6 +115,95 @@ impl DvdFormat {
             }
         }
         channels
+    }
+}
+
+/// Decodes the packets of a DVD-Audio disc, one after the other.
+#[derive(Clone, Debug, Default)]
+pub struct DvdAudioDecoder {
+    format: Option<DvdAudioFormat>,
+    /// The start of a group of samples that goes on in the next packet.
+    rest: Vec<u8>,
+}
+
+/// The channels are in two parts, and the second one can have fewer bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DvdAudioFormat {
+    parts: [DvdFormat; 2],
+    /// The number for the speakers.
+    speakers: usize,
+}
+
+impl DvdAudioDecoder {
+    /// Makes a decoder.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Forgets the last packet. Use this before a packet from another place of the stream.
+    pub fn reset(&mut self) {
+        self.rest.clear();
+    }
+
+    /// Decodes a packet. It starts with the number of the stream, which is 0xa0.
+    pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
+        let &[0xa0, _, a, b, ref after @ ..] = packet else {
+            return Err(DecodeError::Invalid("this is not a packet with LPCM of DVD-Audio"));
+        };
+        let size = usize::from(u16::from_be_bytes([a, b]));
+        let (head, data) = after.split_at_checked(size).ok_or(TOO_SHORT)?;
+        let &[_, _, _, depths, rates, _, speakers, ..] = head else { return Err(TOO_SHORT) };
+        let format = DvdAudioFormat::read(depths, rates, speakers.into())?;
+        if self.format != Some(format) {
+            self.format = Some(format);
+            self.rest.clear();
+        }
+        self.rest.extend(data);
+        let first = format.parts[0].group();
+        let groups = self.rest.chunks_exact(first + format.parts[1].group());
+        let used = self.rest.len() - groups.remainder().len();
+        let mut channels = format.parts[0].samples(groups.clone().map(|group| &group[..first]));
+        channels.extend(format.parts[1].samples(groups.map(|group| &group[first..])));
+        self.rest.drain(..used);
+        let speakers = old_speakers(format.speakers);
+        Ok(Frame::from_whole(format.parts[0].sample_rate, &speakers, &channels, 24))
+    }
+}
+
+impl DvdAudioFormat {
+    fn read(depths: u8, rates: u8, speakers: usize) -> Result<Self> {
+        let count = old_speakers(speakers).len();
+        if count == 0 {
+            return Err(DecodeError::Invalid("the LPCM channels have no known order"));
+        }
+        let first = match speakers {
+            0 => 1,
+            13..=17 => 3,
+            18..=20 => 4,
+            _ => 2,
+        };
+        let part = |channels, depth: u8, rate: u8| {
+            let sample_rate = match rate {
+                0 => 48000,
+                1 => 96000,
+                2 => 192_000,
+                8 => 44100,
+                9 => 88200,
+                10 => 176_400,
+                _ => return Err(NO_RATE),
+            };
+            let depth = *[16, 20, 24].get(usize::from(depth)).ok_or(NO_DEPTH)?;
+            Ok(DvdFormat { depth, sample_rate, channels })
+        };
+        let main = part(first, depths >> 4, rates >> 4)?;
+        let more = match count - first {
+            0 => DvdFormat { channels: 0, ..main },
+            more => part(more, depths & 15, rates & 15)?,
+        };
+        if main.sample_rate != more.sample_rate {
+            return Err(DecodeError::Unsupported("LPCM channels with different sample rates"));
+        }
+        Ok(DvdAudioFormat { parts: [main, more], speakers })
     }
 }
 

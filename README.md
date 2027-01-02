@@ -41,6 +41,7 @@ These formats work:
 | RealAudio | In `.ra`, `.rm` and `.rmvb` files: Cook, also known as G2, with up to 5.1 channels, and AC-3. For other formats, it gives the packets |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
+| DVD-Audio | Its `.aob` files, with MLP or samples without compression, up to 5.1 channels and 192 kHz |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
 | DTS | Up to 6.1 channels, in all four ways to pack it |
@@ -118,6 +119,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - WAV, PCM and ALAC are identical. ALAC was also compared with the decoder of Apple.
 - LPCM is identical, in one real file from a camera with the packets of Blu-ray, 6 real files from
   DVDs, and about 190 random ones, apart from the places below. All real files have two channels.
+- DVD-Audio: FFmpeg 6.1 does not know its LPCM. The samples of 3 real files are the same as in a simple program that was
+  written for this check. MLP is identical to FFmpeg, in 3 real files with 5.1 channels.
 - TTA is identical, in 3 real files and 240 random ones.
 - Shorten is identical, in 2 real files and 54 random ones.
 - WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
@@ -194,7 +197,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - RealAudio with the other formats: 14.4, 28.8, Sipr, ATRAC3 and the one without a loss. AAC is in aac-tracer.
 - MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
 - The checksums and tags of MP3 files are not read.
-- LPCM of DVD-Audio, which has other packets than DVDs with video.
+- LPCM of DVD-Audio with different sample rates for the front and the other channels.
 - In LPCM of DVDs: the loudness that a disc can suggest for each packet, muting, and the correction for
   sound that was stored with more treble (emphasis). FFmpeg leaves them out too.
 - Musepack before version 7.
@@ -215,6 +218,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   more than 48 kHz. They were tested with files from encoders and with random streams.
 - For Monkey's Audio, there were no real files from version 3.95 to 3.98. For 32 bits and more than two
   channels, there were only the small files from the original encoder.
+- LPCM of DVD-Audio with more than two channels, or with 20 bits: there were no real files.
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
 - There were no real files for G.728 and G.729.
@@ -324,7 +328,7 @@ AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrRead
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
-`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
+`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
 `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
@@ -368,7 +372,7 @@ For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
 `adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `cook::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
-`lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
+`lpcm::DvdDecoder`, `lpcm::DvdAudioDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
 A `f32` has room for all of a sample with up to 24 bits. Samples with 32 bits are rounded.
@@ -393,7 +397,7 @@ The decoders are new code. How the formats work was learned from these places:
 - Vorbis: the Vorbis I specification
 - MP1, MP2 and MP3: ISO/IEC 11172-3 and 13818-3
 - LPCM: public descriptions of the packets of DVDs, the patent US 6112170 for the order of their bytes,
-  and packets from the encoder of FFmpeg for Blu-ray discs
+  and packets from the encoder of FFmpeg for Blu-ray discs. For DVD-Audio, public descriptions and real files
 - ALAC: the description and the decoder that Apple published
 - TrueHD and MLP: the crate `truehd`
 - Dolby Atmos: ETSI TS 103 420 and TS 103 448, by way of the crate `oamd` and the projects OpenJOC and
