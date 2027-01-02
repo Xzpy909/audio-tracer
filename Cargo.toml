@@ -8,7 +8,7 @@ license = "(MIT OR Apache-2.0) AND MIT AND Apache-2.0 AND BSD-3-Clause"
 repository = "https://github.com/Xzpy909/audio-tracer"
 keywords = ["audio", "decoder", "mp3", "dts", "lossless"]
 categories = ["multimedia::audio"]
-exclude = [".github", "CLAUDE.md"]
+exclude = [".github", "assets", "CLAUDE.md"]
 
 [lints.rust]
 unsafe_code = "forbid"
