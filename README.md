@@ -60,7 +60,7 @@ These formats work:
 | Spatial audio | Turns objects into channels for the speakers there are, with or without some above |
 | ALAC | Up to 7.1 channels and 32 bits, in packets from other containers |
 | MPEG-4 ALS | With 8 to 32 bits or floating point, and up to 1024 channels, in `.mp4` files, files that start with `ALS`, or packets from other containers |
-| WavPack | All that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
+| WavPack | Files from before version 4, and all that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
 | Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
 | TTA | Up to 24 bits and any number of channels, also with a password |
 | Shorten | Files of version 1 to 3 (`.shn`) with 8 or 16 bits and any number of channels |
@@ -148,6 +148,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - MPEG-4 ALS has the right checksum in all 10 real files: with 16 bits, floating point, and 512 channels. In about 650 random
   streams with all its tools it is identical to FFmpeg, apart from the places below.
 - Shorten is identical, in 2 real files and 54 random ones.
+- WavPack before version 4 is identical to the library of WavPack 4.80, in about 1,800 random files with all kinds of
+  settings, some with a correction. FFmpeg does not play these files.
 - WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
   with FFmpeg in 26 real files. It is identical, apart from rounding of floating point samples in one
   file by FFmpeg. The checksums of 61 files with DSD are right. The filter for DSD is an own one, so
@@ -216,7 +218,7 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - Shorten with A-law or mu-law, and its version 0.
 - MPEG-4 ALS with the filters of RLS-LMS, and floating point samples with a factor for all of them. FFmpeg does not
   support the first either. There was no file with the second, and FFmpeg does not seem to play it right.
-- WavPack before version 4, and TTA with floating point samples.
+- WavPack before version 4 without the start of a WAV file, and version 1 with one channel. TTA with floating point samples.
 - ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
   more than one.
 - DVCPRO HD, and DV with 20 bits.
@@ -264,7 +266,7 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - LPCM of DVD-Audio with more than two channels, or with 20 bits: there were no real files.
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
-- There were no real files for Musepack 4 to 6.
+- There were no real files for Musepack 4 to 6 and for WavPack before version 4.
 - There were no real files for G.728, G.729 and DFPWM, and none with samples for SMPTE 302M.
 - There were no real files for the ADPCM of the Sound Blaster, the PlayStation, the GameCube, the 3DO and Flash.
 - Electronic Arts: `.cdata` files with four channels, and others with more than two. There were no real files.
@@ -401,7 +403,7 @@ AMR, DTS, DV, LDAC, MP1, MP2, SBC, TrueHD and WavPack work the same way with `am
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
 `aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `ahx::AhxFile`, `hcom::HcomFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
-`games::GameFile`, `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile`, `wma::WmaFile` and `wma::XmaFile` are for whole files. They all work like this:
+`games::GameFile`, `hca::HcaFile`, `wavpack::OldWavPackFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile`, `wma::WmaFile` and `wma::XmaFile` are for whole files. They all work like this:
 
 ```rust
 use audio_tracer::wav::WavFile;
@@ -575,6 +577,8 @@ Some parts and test files are an exception:
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack`,
   `src/cook/tables.rs`, `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
   are the two test files from `oxideav-ape`.
+- `src/wavpack/old.rs` is based on the source code of WavPack, and is licensed under its
+  [BSD license](LICENSE-WAVPACK) only.
 - `src/musepack/old.rs` and `src/musepack/old_tables.rs` are based on libmpcdec, and are licensed under its
   [BSD license](LICENSE-MUSEPACK) only.
 - Those in `src/hca/tables.rs` are licensed under the [MIT license of cridecoder](LICENSE-CRIDECODER) only.

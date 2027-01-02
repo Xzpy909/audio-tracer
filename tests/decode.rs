@@ -160,6 +160,18 @@ fn decode_tta(file: &[u8]) -> Results {
     tta::TtaFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_old_wavpack(file: &[u8]) -> Results {
+    match wavpack::OldWavPackFile::new(file) {
+        Ok(file) => file.frames().collect(),
+        Err(error) => vec![Err(error)],
+    }
+}
+
+fn decode_old_hybrid(correction: &[u8]) -> Results {
+    let file = data!("random-3-hybrid.wv");
+    wavpack::OldWavPackFile::with_correction(file, correction).unwrap().frames().collect()
+}
+
 fn decode_wavpack(file: &[u8]) -> Results {
     let mut decoder = wavpack::Decoder::new();
     wavpack::WavPackReader::new(file).map(|packet| decoder.decode(packet?)).collect()
@@ -411,6 +423,11 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_tta, data!("random-stereo.tta")),
     (decode_tta, data!("random-7.1.tta")),
     (decode_tta, data!("tones.tta")),
+    (decode_old_wavpack, data!("random-2.wv")),
+    (decode_old_wavpack, data!("random-3-24-bit.wv")),
+    (decode_old_wavpack, data!("random-3-extreme.wv")),
+    (decode_old_wavpack, data!("random-3-hybrid.wv")),
+    (decode_old_hybrid, data!("random-3-hybrid.wvc")),
     (decode_wavpack, data!("random-stereo.wv")),
     (decode_wavpack, data!("random-5.1.wv")),
     (decode_wavpack, data!("random-float.wv")),
@@ -1142,6 +1159,14 @@ fn wavpack() {
     check(decode_wavpack(data!("random-lossy.wv")), data!("random-lossy.wv.f32"), 0.0);
     let frames = decode_corrected(data!("random-lossy.wv"), data!("random-lossy.wvc"));
     check(frames, data!("random-lossy.wvc.f32"), 0.0);
+}
+
+#[test]
+fn old_wavpack() {
+    check(decode_old_wavpack(data!("random-2.wv")), data!("random-2.wv.f32"), 0.0);
+    check(decode_old_wavpack(data!("random-3-24-bit.wv")), data!("random-3-24-bit.wv.f32"), 0.0);
+    check(decode_old_wavpack(data!("random-3-extreme.wv")), data!("random-3-extreme.wv.f32"), 0.0);
+    check(decode_old_hybrid(data!("random-3-hybrid.wvc")), data!("random-3-hybrid.wv.f32"), 0.0);
 }
 
 #[test]
