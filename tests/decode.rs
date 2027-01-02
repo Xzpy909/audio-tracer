@@ -548,6 +548,15 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_game, data!("random-mulaw.tgq")),
     (decode_game, data!("random-sead.tgv")),
     (decode_game, data!("random-stereo.cdata")),
+    (decode_game, data!("random-stereo.vmd")),
+    (decode_game, data!("random-mono.vmd")),
+    (decode_game, data!("random-stereo.gdv")),
+    (decode_game, data!("random.avi")),
+    (decode_game, data!("random.bmv")),
+    (decode_game, data!("random.paf")),
+    (decode_game, data!("random.rl2")),
+    (decode_game, data!("random.vb")),
+    (decode_game, data!("random-wc3.mve")),
     (decode_brstm, data!("random-stereo.bcstm")),
     (decode_brstm, data!("random-stereo.bfstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
@@ -2010,6 +2019,19 @@ fn random_packets_do_not_panic() {
         file[position] = 0;
         let _ = decode_wav(&file);
     }
+}
+
+#[test]
+fn sound_of_game_videos() {
+    check(decode_game(data!("random-stereo.vmd")), data!("random-stereo.vmd.f32"), 0.0);
+    check(decode_game(data!("random-mono.vmd")), data!("random-mono.vmd.f32"), 0.0);
+    check(decode_game(data!("random-stereo.gdv")), data!("random-stereo.gdv.f32"), 0.0);
+    check(decode_game(data!("random.avi")), data!("random.avi.f32"), 0.0);
+    check(decode_game(data!("random.bmv")), data!("random.bmv.f32"), 0.0);
+    check(decode_game(data!("random.paf")), data!("random.paf.f32"), 0.0);
+    check(decode_game(data!("random.rl2")), data!("random.rl2.f32"), 0.0);
+    check(decode_game(data!("random.vb")), data!("random.vb.f32"), 0.0);
+    check(decode_game(data!("random-wc3.mve")), data!("random-wc3.mve.f32"), 0.0);
 }
 
 #[test]
