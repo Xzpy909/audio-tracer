@@ -7,9 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729, games,
-    gsm, hca, ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx,
-    truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    ac3, adx, ahx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729,
+    games, gsm, hca, ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex,
+    svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -187,9 +187,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         [b'H' | 0xc8, b'C' | 0xc3, b'A' | 0xc1, 0 | 0x80, ..] => {
             hca::HcaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
+        [0x80, 0, _, _, 0x10 | 0x11, ..] => {
+            ahx::AhxFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
         [0x80, 0, ..] => adx::AdxFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
         [0x30, 0x26, 0xb2, 0x75, ..] => {
             wma::WmaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        _ if input.ends_with(".xma") || input.ends_with(".xwma") => {
+            wma::XmaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         _ => wav::WavFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
     }

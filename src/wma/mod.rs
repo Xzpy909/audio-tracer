@@ -1,5 +1,5 @@
 //! Windows Media Audio, usually in files with the ending `.wma`. This decodes WMA Standard
-//! (versions 1 and 2), WMA Professional and WMA Lossless.
+//! (versions 1 and 2), WMA Professional, WMA Lossless, and XMA, which is the one of the Xbox 360.
 //!
 //! ```no_run
 //! let file = std::fs::read("moonforge.wma")?;
@@ -19,9 +19,10 @@ mod pro;
 mod standard;
 mod steps;
 mod transform;
+mod xma;
 
 use crate::asf::AsfFile;
-use crate::chunks::Order;
+use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 
@@ -69,7 +70,7 @@ impl<'a> Format<'a> {
     }
 }
 
-/// Decodes the packets of WMA.
+/// Decodes the packets of WMA and XMA.
 #[derive(Clone, Debug)]
 pub struct Decoder {
     kind: Kind,
@@ -85,6 +86,7 @@ enum Kind {
     Standard(Box<standard::Decoder>),
     Pro(Box<pro::Decoder>),
     Lossless(Box<lossless::Decoder>),
+    Xma(xma::Decoder),
 }
 
 /// The channels of each frame that a packet completes.
@@ -95,6 +97,9 @@ impl Decoder {
     /// `WAVEFORMATEX`. Files have them in this form, also the ones with the endings `.mkv` and
     /// `.avi`.
     pub fn new(format: &[u8]) -> Result<Self> {
+        if let Some(0x165 | 0x166) = Order::Little.field(format, 0, 2) {
+            return Decoder::new_xma(&xma::Settings::read(format)?);
+        }
         let format = Format::read(format)?;
         let mut stored = Speaker::usual(format.channels);
         let kind = match format.code {
@@ -115,6 +120,18 @@ impl Decoder {
         Ok(Decoder { kind, block, sample_rate, stored, speakers })
     }
 
+    fn new_xma(settings: &xma::Settings) -> Result<Self> {
+        let channels = settings.channels();
+        let stored = Speaker::named(settings.mask, channels);
+        Ok(Decoder {
+            kind: Kind::Xma(xma::Decoder::new(settings)?),
+            block: xma::PACKET,
+            sample_rate: settings.sample_rate,
+            speakers: Speaker::sorted(&stored),
+            stored,
+        })
+    }
+
     /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
@@ -131,7 +148,7 @@ impl Decoder {
         match &self.kind {
             Kind::Standard(decoder) => decoder.delay(),
             // The frames say themselves what is not part of the sound.
-            Kind::Pro(_) | Kind::Lossless(_) => 0,
+            Kind::Pro(_) | Kind::Lossless(_) | Kind::Xma(_) => 0,
         }
     }
 
@@ -142,6 +159,7 @@ impl Decoder {
             Kind::Standard(decoder) => decoder.reset(),
             Kind::Pro(decoder) => decoder.reset(),
             Kind::Lossless(decoder) => decoder.reset(),
+            Kind::Xma(decoder) => decoder.reset(),
         }
     }
 
@@ -154,6 +172,7 @@ impl Decoder {
                 Kind::Standard(decoder) => decoder.decode(block, &mut sound),
                 Kind::Pro(decoder) => decoder.decode(block, &mut sound),
                 Kind::Lossless(decoder) => decoder.decode(block, &mut sound),
+                Kind::Xma(decoder) => decoder.decode(block, &mut sound),
             }
         }
         self.frames(sound)
@@ -166,6 +185,7 @@ impl Decoder {
             Kind::Standard(decoder) => decoder.finish(&mut sound),
             Kind::Pro(decoder) => decoder.finish(&mut sound),
             Kind::Lossless(decoder) => decoder.finish(&mut sound),
+            Kind::Xma(decoder) => decoder.finish(&mut sound),
         }
         self.reset();
         self.frames(sound)
@@ -213,15 +233,8 @@ impl<'a> WmaFile<'a> {
         let mut packets = self.file.packets();
         let mut decoder = Decoder::new(self.file.format).ok();
         let delay = decoder.as_ref().map_or(0, Decoder::delay);
-        // Only files with a delay need their length, to find the end.
-        let duration = if delay > 0 { self.file.duration } else { 0 };
-        let length = u128::from(duration) * u128::from(self.sample_rate);
-        let mut ends = Ends {
-            delay,
-            most_after: delay,
-            left: (length > 0).then_some((length / 10_000_000) as usize),
-            after: Vec::new(),
-        };
+        let length = u128::from(self.file.duration) * u128::from(self.sample_rate);
+        let mut ends = Ends::new(delay, Some((length / 10_000_000) as usize));
         let mut ready = Vec::new().into_iter();
         std::iter::from_fn(move || loop {
             if let Some(frame) = ready.next() {
@@ -230,6 +243,102 @@ impl<'a> WmaFile<'a> {
             let frames = match packets.next() {
                 Some(Ok(packet)) => decoder.as_mut()?.decode(&packet),
                 Some(Err(error)) => vec![Err(error)],
+                None => decoder.take()?.finish(),
+            };
+            ready = ends.trim(frames).into_iter();
+        })
+    }
+}
+
+/// Adds the settings that `.xwma` files leave out, because they are always the same there.
+fn with_own(format: &[u8]) -> Vec<u8> {
+    let mut format = format.to_vec();
+    if Order::Little.field(&format, 16, 2).unwrap_or(0) > 0 || format.len() < 16 {
+        return format;
+    }
+    format.truncate(16);
+    let (code, depth) = (format[0], format[14]);
+    match (code, format[1]) {
+        (0x61, 1) => format.extend([10, 0, 0, 0, 0, 0, 31, 0, 0, 0, 0, 0]),
+        (0x62, 1) => {
+            format.extend([18, 0, depth]);
+            format.extend([0; 13]);
+            format.extend([0xe0, 0, 0, 0]);
+        }
+        _ => {}
+    }
+    format
+}
+
+/// A `.xma` or `.xwma` file in memory. Both are sounds of games in the form of a WAV file: XMA for
+/// the Xbox 360, and other kinds of WMA.
+#[derive(Clone, Debug)]
+pub struct XmaFile<'a> {
+    decoder: Decoder,
+    data: &'a [u8],
+    /// The samples of the whole sound, if the file says it.
+    length: Option<usize>,
+}
+
+impl<'a> XmaFile<'a> {
+    /// Reads the start of a file. If the file is cut off, it has the sound up to there.
+    pub fn new(file: &'a [u8]) -> Result<Self> {
+        let (Some(b"RIFF"), Some(b"WAVE" | b"XWMA")) = (file.get(..4), file.get(8..12)) else {
+            return Err(DecodeError::Invalid("not an XMA file"));
+        };
+        let layout = Layout { order: Order::Little, name: 4, size: 4, counted: 0, align: 2 };
+        let (mut decoder, mut data, mut bytes) = (None, None, None);
+        for chunk in layout.chunks(&file[12..]) {
+            match chunk.name {
+                // Some files have the other form of the settings under this name.
+                b"fmt " if matches!(chunk.data, [3 | 4, 1..=32, ..]) => {
+                    decoder = Some(Decoder::new_xma(&xma::Settings::read_own(chunk.data)?)?);
+                }
+                b"fmt " => decoder = Some(Decoder::new(&with_own(chunk.data))?),
+                b"XMA2" => {
+                    decoder = Some(Decoder::new_xma(&xma::Settings::read_own(chunk.data)?)?);
+                }
+                // Up to each packet, the size of the sound with 16 bits
+                b"dpds" => {
+                    let last = chunk.data.len().saturating_sub(4);
+                    bytes = Order::Little.field(chunk.data, last / 4 * 4, 4);
+                }
+                b"data" => data = data.or(Some(chunk.data)),
+                _ => {}
+            }
+        }
+        match (decoder, data) {
+            (Some(decoder), Some(data)) => {
+                let length = bytes.map(|bytes| bytes as usize / 2 / decoder.speakers.len());
+                Ok(XmaFile { decoder, data, length })
+            }
+            (None, _) => Err(DecodeError::Invalid("an XMA file does not say what it holds")),
+            (_, None) => Err(DecodeError::Invalid("an XMA file has no sound")),
+        }
+    }
+
+    /// Samples per second.
+    pub fn sample_rate(&self) -> u32 {
+        self.decoder.sample_rate()
+    }
+
+    /// The speakers in the order in which the frames have them.
+    pub fn speakers(&self) -> &[Speaker] {
+        self.decoder.speakers()
+    }
+
+    /// Decodes the file from the start. After an error it goes on with the next frame.
+    pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + '_ {
+        let mut decoder = Some(self.decoder.clone());
+        let mut packets = self.data.chunks(self.decoder.block);
+        let mut ends = Ends::new(self.decoder.delay(), self.length);
+        let mut ready = Vec::new().into_iter();
+        std::iter::from_fn(move || loop {
+            if let Some(frame) = ready.next() {
+                return Some(frame);
+            }
+            let frames = match packets.next() {
+                Some(packet) => decoder.as_mut()?.decode(packet),
                 None => decoder.take()?.finish(),
             };
             ready = ends.trim(frames).into_iter();
@@ -249,6 +358,12 @@ struct Ends {
 }
 
 impl Ends {
+    fn new(delay: usize, length: Option<usize>) -> Self {
+        // Only sounds with a delay need their length, to find the end.
+        let left = length.filter(|&length| delay > 0 && length > 0);
+        Ends { delay, left, most_after: delay, after: Vec::new() }
+    }
+
     fn trim(&mut self, frames: Vec<Result<Frame>>) -> Vec<Result<Frame>> {
         let mut trimmed = Vec::with_capacity(frames.len());
         for frame in frames {

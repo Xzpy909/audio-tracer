@@ -6,6 +6,7 @@ mod settings;
 mod tables;
 
 use super::frames::{DecodeFrame, Frames};
+use super::layout::Layout;
 use super::transform::{Overlap, Transform};
 use super::{Format, Sound};
 use crate::bits::BitReader;
@@ -27,6 +28,8 @@ struct Synthesis {
     books: Books,
     transform: Transform,
     channels: Vec<Channel>,
+    /// The samples at the start of the next frame that are not part of the sound.
+    early: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -50,7 +53,18 @@ const RESERVED: DecodeError = DecodeError::Unsupported("a part of WMA Profession
 
 impl Decoder {
     pub fn new(format: &Format) -> Result<Self> {
-        let settings = Settings::new(format)?;
+        let layout = Layout::new(format, false)?;
+        let has_sizes = layout.has_sizes;
+        Decoder::with(format, layout, Frames::new(format.block, has_sizes))
+    }
+
+    /// Makes a decoder for one stream of XMA.
+    pub fn new_xma(format: &Format) -> Result<Self> {
+        Decoder::with(format, Layout::xma(format)?, Frames::new_xma(format.block))
+    }
+
+    fn with(format: &Format, layout: Layout, frames: Frames) -> Result<Self> {
+        let settings = Settings::new(format, layout)?;
         let frame = settings.layout.frame;
         let channel = || Channel {
             sizes: Vec::new(),
@@ -64,12 +78,13 @@ impl Decoder {
             overlap: Overlap::new(frame),
         };
         Ok(Decoder {
-            frames: Frames::new(format.block, settings.layout.has_sizes),
+            frames,
             synthesis: Synthesis {
                 books: Books::new(),
                 transform: Transform::new(frame, settings.sizes.len()),
                 channels: (0..format.channels).map(|_| channel()).collect(),
                 settings,
+                early: 0,
             },
         })
     }
@@ -105,17 +120,23 @@ impl DecodeFrame for Synthesis {
             bits.skip(4 * count * count)?;
         }
         let (start, end) = self.settings.layout.read_range(bits)?;
+        let start = start + std::mem::take(&mut self.early);
         while self.read_blocks(bits)? {}
+        self.early = start.saturating_sub(self.settings.layout.frame);
         let sound = self.channels.iter_mut().map(|channel| {
             let mut samples = channel.overlap.take();
+            if end > samples.len() {
+                samples.extend(self.transform.finish(&mut channel.overlap));
+            }
             samples.truncate(end);
-            samples.drain(..start);
+            samples.drain(..start.min(samples.len()));
             samples
         });
         Ok(sound.collect())
     }
 
     fn forget(&mut self) {
+        self.early = 0;
         for channel in &mut self.channels {
             channel.overlap.clear();
         }

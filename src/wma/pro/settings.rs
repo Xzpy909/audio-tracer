@@ -30,12 +30,11 @@ pub(crate) struct Size {
 }
 
 impl Settings {
-    pub fn new(format: &Format) -> Result<Self> {
+    pub fn new(format: &Format, layout: Layout) -> Result<Self> {
         let depth = format.extra(0, 2)?;
         if !(1..=32).contains(&depth) {
             return Err(DecodeError::Unsupported("these settings of WMA Professional"));
         }
-        let layout = Layout::new(format, false)?;
         let size = |halves| Size::new(format.sample_rate as usize, layout.frame >> halves);
         Ok(Settings {
             sizes: (0..=layout.halves).map(size).collect(),

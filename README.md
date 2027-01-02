@@ -40,6 +40,7 @@ These formats work:
 | SBC | The sound of Bluetooth headphones, with one or two channels, and its kind for calls (mSBC) |
 | LC3 | The sound of Bluetooth LE Audio, with 8 to 48 kHz. Also LC3plus: its shorter packets, and the high resolution with 48 and 96 kHz. In `.lc3` files of liblc3 or packets from other containers |
 | ADX | The older format of CRI for games, in `.adx` files and packets from `.sfd` videos |
+| AHX | The format of CRI for speech in games, in `.ahx` and `.adx` files |
 | HCA | The newer format of CRI for games, in `.hca` files with up to 16 channels, also encrypted |
 | ATRAC9 | The format of Sony for games, with up to 7.1 channels, in `.at9` files or packets from other containers |
 | Bink | The sound of these videos in games, all tracks in `.bik` and `.bk2` files |
@@ -69,6 +70,7 @@ These formats work:
 | WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
 | WMA Professional | Up to 7.1 channels and 24 bits, in the same files |
 | WMA Lossless | Up to 7.1 channels and 24 bits, in the same files |
+| XMA | XMA1 and XMA2 of the Xbox 360, in `.xma` files. Also WMA in `.xwma` files of games |
 | Vorbis | In Ogg files or packets from other containers |
 
 The sound was compared with FFmpeg 6.1, in files from its encoders and in random streams that use
@@ -114,6 +116,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - SBC differs by up to 5 steps of 16 bits, and by one on average, in files from the encoder of FFmpeg and in
   64 random streams with all settings. FFmpeg calculates with 16 bits there, and this decoder more exactly.
 - ADX is identical, in the sound of 3 real videos and in files from the encoder of FFmpeg.
+- AHX is MP2 in another wrapping. It was compared with the MP2 of FFmpeg, whose frames were put in an AHX file, and with the
+  test file of the crate `ahx-rs`, which has two frames. They differ by about one step of 16 bits.
 - HCA was compared with the crate `cridecoder`, in files from its encoder and in random ones with all kinds
   of channels and settings. They differ by far less than one step of 16 bits. FFmpeg is different, see below.
 - ATRAC9 was compared with the crate `atrac9`, which is a port of LibAtrac9, in a real file and about 150
@@ -161,6 +165,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones.
 - WMA Lossless is identical, in 6 real files and 341 random ones.
 - WMA Professional differs by far less than one step of 16 bits, in 31 real files and 279 random ones.
+- XMA differs by far less than one step of 16 bits, in 5 real files and 157 of 160 random ones. In the other 3, and at
+  the end of files with more than one stream, FFmpeg loses some frames or gives some twice. The one public `.xwma` file differs by about one step.
 - WMA Standard differs by less than one step of 16 bits in 84 files from the encoder of FFmpeg. In 45
   real files, it is also different in the places below.
 - Dolby Atmos was compared with made-up sounds at known places, which the encoder of Dolby turned into
@@ -181,7 +187,7 @@ ALAC and Shorten, 2 to 8 in MPEG-4 ALS, about 2 in MP3, and 3 in TrueHD and TTA.
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
 For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, and SBC, HCA, Cook, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
-take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
+take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
 ### Not supported
 
@@ -216,7 +222,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - 4X movies with a second kind of ADPCM, which has 2 bits for a sample. RSD files with other sound than ADPCM of the IMA.
 - Files of Electronic Arts with MP3 or with the ADPCM of the PlayStation.
 - AUD files with the older kind of sound and two channels. Interplay videos with packed samples of 8 bits.
-- AHX, which is another format in `.adx` files, and ADX that is encrypted.
+- ADX and AHX that are encrypted.
 - `.acb` and `.awb` files, which hold many HCA files, and HCA packets with different sizes.
 - Bink in `.binka` files. Those of newer games have a second kind of Bink sound, which has no public
   description.
@@ -256,8 +262,10 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - There were no real files for LC3, only those from the encoder of liblc3.
 - There was only one real file for ATRAC9, with two channels. 7.1 was
   not tested, and the order of its speakers is a guess.
-- There were no real files for SBC and HCA. All HCA files came from a generator and from the encoder of
+- There were no real files for AHX, SBC and HCA. All HCA files came from a generator and from the encoder of
   `cridecoder`, which is not the one of CRI.
+- XMA with more than three channels: there were no real files. For WMA Professional in `.xwma` files, there was only a
+  real `.wma` file whose packets were put in one.
 - There were no real files with sound for the oldest version of Bink (`BIKb`). It was compared with FFmpeg in
   random ones.
 - RealMedia files with more than one bitrate for the same sound: there was no such file that is small enough.
@@ -374,9 +382,9 @@ AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrRead
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
-`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
+`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `ahx::AhxFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
-`games::GameFile`, `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
+`games::GameFile`, `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile`, `wma::WmaFile` and `wma::XmaFile` are for whole files. They all work like this:
 
 ```rust
 use audio_tracer::wav::WavFile;
@@ -416,7 +424,7 @@ for packet in TrueHdReader::new(&file) {
 
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
-`wma::Decoder` is for WMA packets from other containers, and `als::Decoder` for those of MPEG-4 ALS, where a packet can have
+`wma::Decoder` is for WMA and XMA packets from other containers, and `als::Decoder` for those of MPEG-4 ALS, where a packet can have
 many frames.
 `adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `cook::Decoder`, `dfpwm::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `mace::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder`, `lpcm::DvdAudioDecoder` and `lpcm::decode_blu_ray` are for the packets of discs, and `s302m::decode` for
@@ -466,6 +474,7 @@ The decoders are new code. How the formats work was learned from these places:
   see below
 - WMA Professional and Lossless: there is no public description. What is known about them comes mostly
   from the decoders of FFmpeg. This is new code, and the source code of FFmpeg was not looked at for it
+- XMA: public descriptions of its packets and files. What is different in the frames was found by comparing with FFmpeg
 - ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
 - ADPCM of Yamaha and OKI: the crate `oxideav-adpcm`. 8SVX: the description of Electronic Arts, by way of the crate
   `oxideav-iff`. ADPCM of the GameCube: the crate `gc_adpcm`. The other kinds for old computers and consoles, and the
@@ -489,6 +498,7 @@ The decoders are new code. How the formats work was learned from these places:
 - LC3: the source code of liblc3
 - SBC: the A2DP specification of Bluetooth, by way of the crate `mini_sbc`
 - ADX: public descriptions, compared with FFmpeg
+- AHX: public descriptions. The crate `ahx-rs` was only used for its test file
 - HCA: the crate `cridecoder`. There is no description by CRI
 - ATRAC9: LibAtrac9, by way of the crate `atrac9`
 - Cook: the crate `oxideav-cook`. It has no codes for the loudness of the bands and for where the sound is between two
