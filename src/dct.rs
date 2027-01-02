@@ -5,6 +5,10 @@ use std::f64::consts::PI;
 /// Computes `y[j] = Σ x[k] · exp(-2πi · j · k / size)` for one size.
 #[derive(Clone, Debug)]
 struct Fft {
+    /// The odd part of the size. The steps with this width come first.
+    odd: usize,
+    /// Rotations for them.
+    odd_twiddles: Vec<(f32, f32)>,
     /// Rotations, for each step after the other.
     twiddles: Vec<(f32, f32)>,
     /// Where each input goes.
@@ -18,18 +22,23 @@ fn turn(angle: f64) -> (f32, f32) {
 }
 
 impl Fft {
-    /// The size is a power of 2, and at least 2.
+    /// The size is even. It is slow if the odd part is large.
     fn new(size: usize) -> Self {
+        let bits = size.trailing_zeros();
+        let odd = size >> bits;
         let mut twiddles = Vec::with_capacity(size);
-        let mut width = 2;
+        let mut width = if odd == 1 { 2 } else { odd };
         while width < size {
             twiddles.extend((0..width).map(|i| turn(-PI * i as f64 / width as f64)));
             width *= 2;
         }
-        let bits = size.trailing_zeros();
+        let blocks = 1 << bits;
+        let order = |i: u32| (i % blocks).reverse_bits() >> (32 - bits);
         Fft {
+            odd,
+            odd_twiddles: (0..odd).map(|i| turn(-2.0 * PI * i as f64 / odd as f64)).collect(),
             twiddles,
-            order: (0..size as u32).map(|i| i.reverse_bits() >> (32 - bits)).collect(),
+            order: (0..size as u32).map(|i| order(i) * odd as u32 + i / blocks).collect(),
             re: vec![0.0; size],
             im: vec![0.0; size],
         }
@@ -44,11 +53,16 @@ impl Fft {
     /// Replaces the inputs with the outputs.
     fn run(&mut self) {
         let size = self.re.len();
-        for (re, im) in self.re.chunks_exact_mut(2).zip(self.im.chunks_exact_mut(2)) {
-            (re[0], re[1]) = (re[0] + re[1], re[0] - re[1]);
-            (im[0], im[1]) = (im[0] + im[1], im[0] - im[1]);
-        }
         let mut width = 2;
+        if self.odd == 1 {
+            for (re, im) in self.re.chunks_exact_mut(2).zip(self.im.chunks_exact_mut(2)) {
+                (re[0], re[1]) = (re[0] + re[1], re[0] - re[1]);
+                (im[0], im[1]) = (im[0] + im[1], im[0] - im[1]);
+            }
+        } else {
+            self.run_odd();
+            width = self.odd;
+        }
         let mut twiddles = &self.twiddles[..];
         while width < size {
             let (now, later) = twiddles.split_at(width);
@@ -68,6 +82,30 @@ impl Fft {
             width *= 2;
         }
     }
+
+    /// The first step for sizes that are not a power of 2.
+    fn run_odd(&mut self) {
+        let odd = self.odd;
+        let mut input = vec![(0.0, 0.0); odd];
+        for (re, im) in self.re.chunks_exact_mut(odd).zip(self.im.chunks_exact_mut(odd)) {
+            for (pair, (&re, &im)) in input.iter_mut().zip(re.iter().zip(&*im)) {
+                *pair = (re, im);
+            }
+            for (j, (re, im)) in re.iter_mut().zip(im).enumerate() {
+                (*re, *im) = input[0];
+                let mut turn = 0;
+                for &(a, b) in &input[1..] {
+                    turn += j;
+                    if turn >= odd {
+                        turn -= odd;
+                    }
+                    let (cos, sin) = self.odd_twiddles[turn];
+                    *re += a * cos - b * sin;
+                    *im += a * sin + b * cos;
+                }
+            }
+        }
+    }
 }
 
 /// Computes `y[j] = Σ x[k] · cos(π / size · (j + ½) · (k + ½))` for one size.
@@ -82,9 +120,9 @@ pub(crate) struct Dct4 {
 }
 
 impl Dct4 {
-    /// The size is a power of 2, and at least 4.
+    /// The size can be divided by 4. It is fast if it is a power of 2, or one times a small number.
     pub fn new(size: usize) -> Self {
-        assert!(size.is_power_of_two() && size >= 4);
+        assert!(size.is_multiple_of(4) && size >= 4);
         let angle = |i: usize| -PI * (8 * i + 1) as f64 / (8 * size) as f64;
         Dct4 {
             size,
@@ -223,6 +261,11 @@ mod tests {
                 _ => (angle * (j * (k - 1)) as f64).sin(),
             };
             compare(size, |values| Waves::new(size).run(values), wave);
+        }
+        for size in [12, 20, 60, 240, 480] {
+            let angle = PI / size as f64;
+            let dct4 = |j: usize, k: usize| (angle * (j as f64 + 0.5) * (k as f64 + 0.5)).cos();
+            compare(size, |values| Dct4::new(size).run(values), dct4);
         }
     }
 }

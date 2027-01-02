@@ -7,9 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc, mp1, mp2, mp3,
-    musepack, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
-    Frame,
+    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc, lc3, mp1, mp2,
+    mp3, musepack, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma,
+    DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -68,6 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut decoder = amr::Decoder::new(reader.band());
             reader.for_each(|packet| output.add(packet.and_then(|packet| decoder.decode(packet))));
         }
+        [0x1c, 0xcc, ..] => lc3::Lc3File::new(&file)?.frames().for_each(|frame| output.add(frame)),
         [0x0b, 0x77, ..] => {
             let mut decoder = ac3::Decoder::new();
             decoder.set_objects(has_room);

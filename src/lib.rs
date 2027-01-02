@@ -16,6 +16,7 @@
 //! - [`g722`] and [`gsm`] for these formats of telephones
 //! - [`g729`] for G.729, a format for calls
 //! - [`ilbc`] for iLBC, a format for calls over the internet
+//! - [`lc3`] for LC3, the sound of Bluetooth LE Audio, and LC3plus
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs
 //! - [`mp1`] for MP1, also known as MPEG audio layer I
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
@@ -65,6 +66,7 @@ pub mod g729;
 pub mod gsm;
 pub mod hca;
 pub mod ilbc;
+pub mod lc3;
 pub mod lpcm;
 pub mod mp1;
 pub mod mp2;
