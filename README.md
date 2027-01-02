@@ -54,6 +54,7 @@ These formats work:
 | DVD-Audio | Its `.aob` files, with MLP or samples without compression, up to 5.1 channels and 192 kHz |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
+| AC-4 | The newer format of Dolby for television and streaming, with up to 9.1.4 channels and all its frame rates, in `.ac4` and MP4 files or packets from other containers |
 | DTS | Up to 6.1 channels, in all four ways to pack it, and with 96 kHz (DTS 96/24) |
 | DTS-HD | Lossless (Master Audio), also with 96 and 192 kHz. DTS:X as its normal 7.1 channels, or with its four height channels. The kinds with a loss (High Resolution) also have up to 7.1 channels, 96 kHz and high bitrates |
 | TrueHD, MLP | Up to 7.1 channels and 192 kHz. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
@@ -170,6 +171,11 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   the test files that come with minimp3, it gives their reference sound, except for rounding, unless
   they are damaged on purpose or change from one channel to two.
 - Vorbis, MP2, AC-3 and DTS differ by less than one step of 16 bits, unless the sound is far too loud.
+- AC-4: FFmpeg 6.1 does not know this format. Three of the real files that are for testing newer versions come with the
+  output of another decoder: two with two channels, and one with 5.1.4. What is different is 30 to 45 dB below the
+  sound in each channel, and about one step of 16 bits in the quiet parts. A short fourth one has the same sound, but it is 7 dB
+  louder here, as the loudness is not changed. In about 17 more real files with up to 5.1.4 channels, nearly all packets
+  are read exactly up to their end, and the sound is as expected.
 - E-AC-3 is the same apart from rounding. FFmpeg rounds more in some parts.
 - Musepack differs by about one step of 16 bits, in 34 real files and 300 random ones of version 7 and 8. Version 4 to 6
   was compared with libmpcdec 1.2.2, as FFmpeg does not play them. The difference is far less than one step, in 60 random files.
@@ -192,7 +198,7 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 Damaged files give errors, and never a panic.
 
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
-and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
+and 1.2 milliseconds in AC-3 and E-AC-3. In AC-4 it is about 7, and with 5.1.4 channels about 40. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
 ALAC and Shorten, 2 to 8 in MPEG-4 ALS, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
 For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, LDAC 2, and SBC, HCA, Cook, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
@@ -207,7 +213,11 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - DTS:X with objects: some streams have one to five of them, and there is no public description of
   that. They are played as their normal 7.1 channels, which have all sounds. So is DTS:X without a
   lossless part.
-- Atmos in AC-4, and MPEG-H.
+- MPEG-H.
+- AC-4 with objects, as in Atmos, with the mode for speech (SSF), with the joint coding of channels at low bitrates
+  (A-JCC), and with 22.2 channels. These give an error. Parts for 96 and 192 kHz are left out.
+- What a stream of AC-4 says about its loudness, the compression of loud parts, a louder dialogue and the mix for fewer
+  speakers is not used. Without a choice of the presentation, it plays the first one.
 - Sound for headphones: the renderer is for speakers. Programs can make it from the objects.
 - DTS Express, the DTS-HD for low bitrates, which gives an error. Its tables are not in any source that can be used
   here.
@@ -267,6 +277,9 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
 - There were no real files for Musepack 4 to 6 and for WavPack before version 4.
+- AC-4: for 5.1 channels, there were real files but no sound to compare with. 7.1 channels, 9.1.4, frame rates above 30
+  and some of the ways to make several channels from fewer were only tested with made-up packets. Packets that are split
+  into halves give the same as whole ones.
 - There were no real files for G.728, G.729 and DFPWM, and none with samples for SMPTE 302M.
 - There were no real files for the ADPCM of the Sound Blaster, the PlayStation, the GameCube, the 3DO and Flash.
 - Electronic Arts: `.cdata` files with four channels, and others with more than two. There were no real files.
@@ -397,10 +410,10 @@ for packet in Ac3Reader::new(&file) {
 }
 ```
 
-AMR, DTS, DV, LDAC, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `dv::DvReader`, `ldac::LdacReader`, `mp1::Mp1Reader`,
+AC-4, AMR, DTS, DV, LDAC, MP1, MP2, SBC, TrueHD and WavPack work the same way with `ac4::Ac4Reader`, `amr::AmrReader`, `dts::DtsReader`, `dv::DvReader`, `ldac::LdacReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
-`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
+`ac4::Ac4File`, `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
 `aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `ahx::AhxFile`, `hcom::HcomFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
 `games::GameFile`, `hca::HcaFile`, `wavpack::OldWavPackFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile`, `wma::WmaFile` and `wma::XmaFile` are for whole files. They all work like this:
@@ -468,6 +481,10 @@ With `--room` after it, Atmos and DTS:X are played for 7.1 speakers and four abo
 The decoders are new code. How the formats work was learned from these places:
 
 - AC-3 and E-AC-3: ATSC A/52
+- AC-4: ETSI TS 103 190-1 and TS 103 190-2, which ETSI gives away. The code was written from their text, and the tables
+  in `src/ac4/tables.rs` are from the files that come with them. In a few places the text has more than one meaning,
+  such as the order of the noise. There, what fits to the sound of the other decoder was used. The crate `oxideav-ac4` was only
+  looked at in the beginning. Products with AC-4 may need a license from Dolby
 - DTS: ETSI TS 102 114
 - Vorbis: the Vorbis I specification
 - MP1, MP2 and MP3: ISO/IEC 11172-3 and 13818-3

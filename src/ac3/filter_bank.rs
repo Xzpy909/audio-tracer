@@ -1,4 +1,4 @@
-//! The filter bank with 64 complex bands for the objects of E-AC-3.
+//! The filter bank with 64 complex bands for the objects of E-AC-3, and for AC-4.
 //!
 //! 64 samples become one value for each band, and the other way around. Both together make the sound
 //! 577 samples later.
@@ -6,14 +6,14 @@
 use super::object_tables::WINDOW;
 use crate::dct::Dct4;
 
-pub(super) const BANDS: usize = 64;
+pub(crate) const BANDS: usize = 64;
 
 /// How many samples later the sound is after both directions.
-pub(super) const DELAY: usize = 577;
+pub(crate) const DELAY: usize = 577;
 
 /// The real and the imaginary part of each band.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Bands {
+pub(crate) struct Bands {
     pub re: [f32; BANDS],
     pub im: [f32; BANDS],
 }
@@ -29,14 +29,14 @@ impl Bands {
 
 /// Turns samples into bands.
 #[derive(Clone, Debug)]
-pub(super) struct Analysis {
+pub(crate) struct Analysis {
     /// The newest one is first.
     samples: [f32; WINDOW.len()],
 }
 
 /// Turns bands into samples.
 #[derive(Clone, Debug)]
-pub(super) struct Synthesis {
+pub(crate) struct Synthesis {
     /// The newest group of 128 is first.
     values: [f32; 2 * WINDOW.len()],
 }

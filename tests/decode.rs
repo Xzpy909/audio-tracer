@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, ahx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd,
-    dts, dv, g722, g7231, g728, g729,
+    ac3, ac4, adpcm, adx, ahx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm,
+    dsd, dts, dv, g722, g7231, g728, g729,
     games::{self, GameFile},
     gsm, hca, hcom, ilbc, lc3, ldac, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten,
     smacker, smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError,
@@ -242,6 +242,10 @@ fn decode_xma(file: &[u8]) -> Results {
 
 fn decode_hcom(file: &[u8]) -> Results {
     hcom::HcomFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_ac4(file: &[u8]) -> Results {
+    ac4::Ac4File::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_ahx(file: &[u8]) -> Results {
@@ -608,6 +612,15 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_voc, data!("random.voc")),
     (decode_smaf, data!("random.mmf")),
     (decode_flash, data!("random-flash.adpcm")),
+    (decode_ac4, data!("random-stereo.ac4")),
+    (decode_ac4, data!("random-stereo.ac4.mp4")),
+    (decode_ac4, data!("random-5.1.ac4")),
+    (decode_ac4, data!("random-7.1.ac4")),
+    (decode_ac4, data!("random-tops.ac4")),
+    (decode_ac4, data!("random-7.1.4.ac4")),
+    (decode_ac4, data!("random-9.1.4.ac4")),
+    (decode_ac4, data!("random-halves.ac4")),
+    (decode_ac4, data!("random-mono.ac4")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -628,6 +641,55 @@ fn check(frames: Results, expected: &[u8], limit: f32) {
 fn ac3() {
     check(decode_ac3(data!("random-stereo.ac3")), data!("random-stereo.ac3.f32"), 1e-5);
     check(decode_ac3(data!("random-surround.ac3")), data!("random-surround.ac3.f32"), 1e-5);
+}
+
+#[test]
+fn ac4() {
+    check(decode_ac4(data!("random-stereo.ac4")), data!("random-stereo.ac4.f32"), 1e-4);
+    check(decode_ac4(data!("random-stereo.ac4.mp4")), data!("random-stereo.ac4.f32"), 1e-4);
+    check(decode_ac4(data!("random-5.1.ac4")), data!("random-5.1.ac4.f32"), 1e-4);
+    check(decode_ac4(data!("random-7.1.4.ac4")), data!("random-7.1.4.ac4.f32"), 1e-4);
+    // The sound is the same if two packets hold one, and if a packet holds four.
+    check(decode_ac4(data!("random-halves.ac4")), data!("random-halves.ac4.f32"), 1e-4);
+    check(decode_ac4(data!("random-mono.ac4")), data!("random-mono.ac4.f32"), 1e-4);
+}
+
+#[test]
+fn ac4_speakers() {
+    use Speaker::*;
+    let speakers = |file: &[u8]| ac4::Ac4File::new(file).unwrap().speakers().to_vec();
+    let surround = [
+        FrontLeft,
+        FrontRight,
+        FrontCenter,
+        LowFrequency,
+        BackLeft,
+        BackRight,
+        SideLeft,
+        SideRight,
+    ];
+    assert_eq!(speakers(data!("random-mono.ac4")), [FrontCenter]);
+    assert_eq!(speakers(data!("random-7.1.ac4")), surround);
+    let tops = [TopFrontLeft, TopFrontRight, TopBackLeft, TopBackRight];
+    assert_eq!(speakers(data!("random-7.1.4.ac4")), [&surround[..], &tops].concat());
+    let files: [&[u8]; 3] =
+        [data!("random-7.1.ac4"), data!("random-tops.ac4"), data!("random-9.1.4.ac4")];
+    for file in files {
+        let file = ac4::Ac4File::new(file).unwrap();
+        assert_eq!(file.sample_rate(), 48000);
+        for frame in file.frames() {
+            assert_eq!(frame.unwrap().speakers(), file.speakers());
+        }
+    }
+}
+
+#[test]
+fn ac4_with_a_wrong_checksum() {
+    let mut file = data!("random-stereo.ac4").to_vec();
+    file[100] ^= 1;
+    let packets: Vec<_> = ac4::Ac4Reader::new(&file).collect();
+    assert_eq!(packets.len(), 8);
+    assert!(packets[0].is_err() && packets[1..].iter().all(Result::is_ok));
 }
 
 #[test]
@@ -1904,6 +1966,8 @@ fn wma_with_a_bitrate_that_is_not_possible() {
 fn all_decoders_can_be_copied_shown_and_sent() {
     fn check<T: Clone + std::fmt::Debug + Send + Sync>() {}
     check::<ac3::Decoder>();
+    check::<ac4::Decoder>();
+    check::<ac4::Ac4File>();
     check::<adpcm::Decoder>();
     check::<alac::Decoder>();
     check::<dts::Decoder>();

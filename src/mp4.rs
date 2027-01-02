@@ -55,6 +55,19 @@ pub(crate) fn find_track(file: &[u8], is_right: impl Fn(&[u8]) -> bool) -> Resul
     Err(DecodeError::Unsupported("this kind of sound in an MP4 file"))
 }
 
+/// Finds the packets of the first track with this kind of sound.
+pub(crate) fn find_packets<'a>(file: &'a [u8], kind: &[u8; 4]) -> Result<Vec<&'a [u8]>> {
+    let movie = find(file, &[b"moov"]).ok_or(DAMAGED)?;
+    for (_, track) in parts(movie).filter(|(name, _)| name == b"trak") {
+        let Some(table) = find(track, &[b"mdia", b"minf", b"stbl"]) else { continue };
+        let list = find(table, &[b"stsd"]).and_then(|list| list.get(8..));
+        if list.and_then(|list| find(list, &[kind])).is_some() {
+            return packets(file, table).ok_or(DAMAGED);
+        }
+    }
+    Err(DecodeError::Unsupported("this kind of sound in an MP4 file"))
+}
+
 /// Goes through the parts that are in each other, up to the settings for the decoder.
 fn settings(mut data: &[u8]) -> Option<&[u8]> {
     loop {
