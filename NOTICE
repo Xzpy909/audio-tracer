@@ -54,3 +54,13 @@ src/lc3 is based on liblc3, which is licensed under the Apache License, Version 
 anew in another form, and so was the form of the tables.
 Copyright 2022 Google LLC
 Project: https://github.com/google/liblc3
+
+src/ldac.rs is based on libldac, the encoder of Sony, which is licensed under the Apache License,
+Version 2.0. The code was written anew and does the opposite, and the form of the tables was changed.
+The notice of libldac says:
+
+Taking the certification process is required to use LDAC in your products.
+For the detail of certification process, see the following URL:
+https://www.sony.net/Products/LDAC/aosp/
+Copyright (C) 2003 - 2017 Sony Corporation
+Project: https://android.googlesource.com/platform/external/libldac

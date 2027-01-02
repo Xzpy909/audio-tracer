@@ -7,7 +7,7 @@ use audio_tracer::{
     ac3, adpcm, adx, ahx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd,
     dts, g722, g7231, g728, g729,
     games::{self, GameFile},
-    gsm, hca, hcom, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten,
+    gsm, hca, hcom, ilbc, lc3, ldac, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten,
     smacker, smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError,
     Frame, Speaker,
 };
@@ -263,6 +263,11 @@ fn decode_gsm(file: &[u8]) -> Results {
     gsm::GsmFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_ldac(file: &[u8]) -> Results {
+    let mut decoder = ldac::Decoder::new();
+    ldac::LdacReader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
 fn decode_sbc(file: &[u8]) -> Results {
     let mut decoder = sbc::Decoder::new();
     sbc::SbcReader::new(file).map(|packet| decoder.decode(packet?)).collect()
@@ -463,6 +468,9 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_gsm, data!("random-mono.gsm")),
     (decode_wav, data!("random-gsm.wav")),
     (decode_wav, data!("tones-msn-gsm.wav")),
+    (decode_ldac, data!("tones-stereo.ldac")),
+    (decode_ldac, data!("tones-dual.ldac")),
+    (decode_ldac, data!("tones-mono.ldac")),
     (decode_sbc, data!("random-stereo.sbc")),
     (decode_sbc, data!("random-dual.sbc")),
     (decode_sbc, data!("tones-calls.sbc")),
@@ -734,6 +742,14 @@ fn gsm() {
     check(decode_gsm(data!("random-mono.gsm")), data!("random-mono.gsm.f32"), 0.0);
     check(decode_wav(data!("random-gsm.wav")), data!("random-gsm.wav.f32"), 0.0);
     check(decode_wav(data!("tones-msn-gsm.wav")), data!("tones-msn-gsm.wav.f32"), 0.0);
+}
+
+#[test]
+fn ldac() {
+    // There is no other decoder, so this is the sound that the encoder got. The last two have a lower bitrate.
+    check(decode_ldac(data!("tones-stereo.ldac")), data!("tones-stereo.ldac.f32"), 3e-3);
+    check(decode_ldac(data!("tones-dual.ldac")), data!("tones-dual.ldac.f32"), 0.1);
+    check(decode_ldac(data!("tones-mono.ldac")), data!("tones-mono.ldac.f32"), 0.1);
 }
 
 #[test]
@@ -1845,6 +1861,7 @@ fn all_decoders_can_be_copied_shown_and_sent() {
     check::<adpcm::Decoder>();
     check::<alac::Decoder>();
     check::<dts::Decoder>();
+    check::<ldac::Decoder>();
     check::<lpcm::DvdDecoder>();
     check::<mp1::Decoder>();
     check::<mp2::Decoder>();
