@@ -4,8 +4,9 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, ape, au, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2, mp3,
-    musepack, ogg, sbc, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, ape, au, bink, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2, mp3,
+    musepack, ogg, sbc, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
+    Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -183,6 +184,15 @@ fn decode_sbc(file: &[u8]) -> Results {
     sbc::SbcReader::new(file).map(|packet| decoder.decode(packet?)).collect()
 }
 
+fn decode_bink(file: &[u8]) -> Results {
+    bink::BinkFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_smacker(file: &[u8]) -> Results {
+    let file = smacker::SmackerFile::new(file);
+    file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 fn decode_adx(file: &[u8]) -> Results {
     let decode = || Ok(adx::AdxFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
@@ -291,6 +301,11 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_hca, data!("random-stereo.hca")),
     (decode_hca, data!("random-5.1.hca")),
     (decode_encrypted_hca, data!("tones-encrypted.hca")),
+    (decode_bink, data!("random-stereo-dct.bik")),
+    (decode_bink, data!("random-stereo-rdft.bik")),
+    (decode_bink, data!("random-mono-old.bik")),
+    (decode_smacker, data!("random-stereo.smk")),
+    (decode_smacker, data!("random-mono.smk")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -382,6 +397,19 @@ fn sbc() {
     check(decode_sbc(data!("random-stereo.sbc")), data!("random-stereo.sbc.f32"), 1e-3);
     check(decode_sbc(data!("random-dual.sbc")), data!("random-dual.sbc.f32"), 1e-3);
     check(decode_sbc(data!("tones-calls.sbc")), data!("tones-calls.sbc.f32"), 1e-3);
+}
+
+#[test]
+fn bink() {
+    check(decode_bink(data!("random-stereo-dct.bik")), data!("random-stereo-dct.bik.f32"), 1e-5);
+    check(decode_bink(data!("random-stereo-rdft.bik")), data!("random-stereo-rdft.bik.f32"), 1e-5);
+    check(decode_bink(data!("random-mono-old.bik")), data!("random-mono-old.bik.f32"), 1e-5);
+}
+
+#[test]
+fn smacker() {
+    check(decode_smacker(data!("random-stereo.smk")), data!("random-stereo.smk.f32"), 0.0);
+    check(decode_smacker(data!("random-mono.smk")), data!("random-mono.smk.f32"), 0.0);
 }
 
 #[test]

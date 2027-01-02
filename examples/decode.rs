@@ -7,8 +7,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, ape, au, caf, dsd, dts, g722, gsm, hca, mp1, mp2, mp3, musepack, sbc, truehd,
-    tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
+    ac3, adx, aiff, ape, au, bink, caf, dsd, dts, g722, gsm, hca, mp1, mp2, mp3, musepack, sbc,
+    smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -121,6 +121,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'D', b'S', b'D', b' ', ..] | [b'F', b'R', b'M', b'8', ..] => {
             dsd::DsdFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'B', b'I', b'K', ..] | [b'K', b'B', b'2', ..] => {
+            bink::BinkFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'S', b'M', b'K', ..] => {
+            smacker::SmackerFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [0x9c, ..] | [0xad, 0, 0, ..] => {
             let mut decoder = sbc::Decoder::new();

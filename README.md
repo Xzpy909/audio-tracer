@@ -21,6 +21,8 @@ These formats work:
 | SBC | The sound of Bluetooth headphones, with one or two channels, and its kind for calls (mSBC) |
 | ADX | The older format of CRI for games, in `.adx` files and packets from `.sfd` videos |
 | HCA | The newer format of CRI for games, in `.hca` files with up to 16 channels, also encrypted |
+| Bink | The sound of these videos in games, all tracks in `.bik` and `.bk2` files |
+| Smacker | The sound of these videos in games, all tracks in `.smk` files |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
 | AC-3 | Up to 5.1 channels |
@@ -62,6 +64,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - ADX is identical, in the sound of 3 real videos and in files from the encoder of FFmpeg.
 - HCA was compared with the crate `cridecoder`, in files from its encoder and in random ones with all kinds
   of channels and settings. They differ by far less than one step of 16 bits. FFmpeg is different, see below.
+- Bink differs by far less than one step of 16 bits, in 14 real videos and about 40 random files of all kinds.
+- Smacker is identical, in 2 real videos and 14 random files.
 - DSD: the bits are right in 80 random DSF files and 80 DFF files. DST gives the right bits in 520
   random streams. In two real files with DST, stereo and 5.0, it is identical to FFmpeg. As in WavPack,
   the filter for normal samples is an own one.
@@ -106,7 +110,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1
 and ALAC, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX and the formats of telephones take 1 millisecond or less, and SBC and HCA 2. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX and the formats of telephones take 1 millisecond or less, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -131,6 +135,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   more than one.
 - AHX, which is another format in `.adx` files, and ADX that is encrypted.
 - `.acb` and `.awb` files, which hold many HCA files, and HCA packets with different sizes.
+- Bink in `.binka` files. Those of newer games have a second kind of Bink sound, which has no public
+  description.
 - MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
 - The checksums and tags of MP3 files are not read.
 - LPCM of DVD-Audio, which has other packets than DVDs with video.
@@ -158,6 +164,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   which speakers they are for, so this decoder uses the usual ones for their number.
 - There were no real files for SBC and HCA. All HCA files came from a generator and from the encoder of
   `cridecoder`, which is not the one of CRI.
+- There were no real files with sound for the oldest version of Bink (`BIKb`). It was compared with FFmpeg in
+  random ones.
 - There were no real DSF files, and no real DFF files without DST.
 - For WMA Lossless, there were only real files with two channels. Files can also have numbers for the
   start of its filters, but no real file does. FFmpeg reads negative ones as positive, which is
@@ -189,6 +197,7 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
 - HCA: in the upper lines that two channels share, FFmpeg turns the second channel upside down, so that
   sounds in the middle are at both sides. It makes the whole sound upside down too, which can not be heard.
   It does not know version 3.
+- Bink: each packet says how long its sound is, and FFmpeg does not cut it. This only matters at the end.
 - MP3 with intensity stereo, which is rare: with the low sample rates of MPEG-2, FFmpeg and mpg123 give
   other sound, and also differ from each other. The standard does not say what the highest band does if
   the one below it has two channels. This decoder does what the test files of minimp3 expect.
@@ -233,7 +242,7 @@ DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `dts::DtsReader`, 
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
 `aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `gsm::GsmFile`, `adx::AdxFile`,
-`hca::HcaFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
+`hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
 ```rust
 use audio_tracer::wav::WavFile;
@@ -274,7 +283,7 @@ for packet in TrueHdReader::new(&file) {
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
-`adpcm::Decoder`, `adx::Decoder`, `g722::Decoder`, `gsm::Decoder` and `hca::Decoder` are for such packets from other containers.
+`adpcm::Decoder`, `adx::Decoder`, `bink::Decoder`, `g722::Decoder`, `gsm::Decoder` and `hca::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
@@ -324,6 +333,8 @@ The decoders are new code. How the formats work was learned from these places:
 - SBC: the A2DP specification of Bluetooth, by way of the crate `mini_sbc`
 - ADX: public descriptions, compared with FFmpeg
 - HCA: the crate `cridecoder`. There is no description by CRI
+- Bink: the description in the crate `mercs2_bink`, compared with FFmpeg
+- Smacker: public descriptions, compared with FFmpeg
 - DST: the crate `dst-decoder`, which follows the reference decoder of ISO/IEC 14496-3
 - The lists of speakers in CAF and AIFF files: Core Audio, compared with FFmpeg
 

@@ -8,6 +8,7 @@
 //! - [`adx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`ape`] for Monkey's Audio
+//! - [`bink`] and [`smacker`] for the sound of these videos in games
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
@@ -49,6 +50,7 @@ pub mod aiff;
 pub mod alac;
 pub mod ape;
 pub mod au;
+pub mod bink;
 pub mod caf;
 pub mod dsd;
 pub mod dts;
@@ -64,6 +66,7 @@ pub mod objects;
 pub mod ogg;
 pub mod pcm;
 pub mod sbc;
+pub mod smacker;
 pub mod truehd;
 pub mod tta;
 pub mod vorbis;
