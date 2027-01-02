@@ -5,8 +5,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
     ac3, adpcm, adx, aiff, alac, ape, au, bink, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2, mp3,
-    musepack, ogg, sbc, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
-    Speaker,
+    musepack, ogg, sbc, shorten, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
+    Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -193,6 +193,11 @@ fn decode_smacker(file: &[u8]) -> Results {
     file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_shorten(file: &[u8]) -> Results {
+    let file = shorten::ShortenFile::new(file);
+    file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 fn decode_adx(file: &[u8]) -> Results {
     let decode = || Ok(adx::AdxFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
@@ -306,6 +311,8 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_bink, data!("random-mono-old.bik")),
     (decode_smacker, data!("random-stereo.smk")),
     (decode_smacker, data!("random-mono.smk")),
+    (decode_shorten, data!("random-stereo.shn")),
+    (decode_shorten, data!("random-mono.shn")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -410,6 +417,12 @@ fn bink() {
 fn smacker() {
     check(decode_smacker(data!("random-stereo.smk")), data!("random-stereo.smk.f32"), 0.0);
     check(decode_smacker(data!("random-mono.smk")), data!("random-mono.smk.f32"), 0.0);
+}
+
+#[test]
+fn shorten() {
+    check(decode_shorten(data!("random-stereo.shn")), data!("random-stereo.shn.f32"), 0.0);
+    check(decode_shorten(data!("random-mono.shn")), data!("random-mono.shn.f32"), 0.0);
 }
 
 #[test]

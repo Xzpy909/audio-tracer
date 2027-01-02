@@ -19,6 +19,7 @@
 //! - [`mp3`] for MP3, also known as MPEG audio layer III
 //! - [`musepack`] for Musepack
 //! - [`sbc`] for SBC, the sound of Bluetooth headphones
+//! - [`shorten`] for Shorten
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
@@ -66,6 +67,7 @@ pub mod objects;
 pub mod ogg;
 pub mod pcm;
 pub mod sbc;
+pub mod shorten;
 pub mod smacker;
 pub mod truehd;
 pub mod tta;
