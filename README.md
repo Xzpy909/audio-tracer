@@ -15,6 +15,12 @@ These formats work:
 | AIFF, AU | The same kinds of samples, also in AIFF-C files |
 | CAF | The same kinds of samples, ADPCM and ALAC. For other formats, it gives the packets |
 | ADPCM | The one of Microsoft with one or two channels, and the one of the IMA with any number: in WAV and W64 files with 3 or 4 bits, the kind for the Xbox, and the kind of Apple in AIFF and CAF files |
+| Older ADPCM | The kinds of Yamaha, OKI (Dialogic), Creative and Duck (DK3 and DK4) in WAV files, of OKI in `.vox` files, of Yamaha in SMAF files (`.mmf`), and of Flash videos in packets |
+| VOC | Files of the Sound Blaster, with plain samples, A-law, mu-law, and the ADPCM of Creative with 2, 2.6 and 4 bits |
+| 8SVX | Files of the Amiga with 8 or 16 bits, also with Fibonacci or exponential deltas |
+| PlayStation | Its ADPCM, in `.vag` files with one channel or packets from other containers |
+| GameCube, Wii | Their ADPCM and plain samples in `.brstm` files, and packets from other containers |
+| 3DO | SDX2 and CBD2, in AIFF-C files |
 | G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
 | G.726 | With 16 to 40 kbit/s and one channel, also as G.721 and G.723 in AU files, and in WAV and AIFF files |
 | GSM | Full Rate (06.10), in `.gsm` and AIFF files, and both kinds of Microsoft in WAV and W64 files |
@@ -64,6 +70,9 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   files and about 190 others, most of them random. The one of the IMA in WAV files is identical to
   libsndfile 1.2.2, in 8 real files and 50 others. FFmpeg rounds it in another way. With that way, this
   decoder gives the same as FFmpeg, also for 3 bits and the Xbox.
+- The kinds of Yamaha, Creative, Duck, Flash and the 3DO are identical, in random files, and in 1 to 2 real ones for
+  the first three. OKI, the Sound Blaster, 8SVX, the PlayStation and the GameCube are also identical, apart from the
+  places below.
 - G.722 is identical, in 3 real files and a random one.
 - G.726 is identical to the crate `oxideav-adpcm`, which follows the standard, in 1200 random streams with
   all four bitrates. FFmpeg and libsndfile are different, see below.
@@ -172,6 +181,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - WavPack before version 4, and TTA with floating point samples.
 - ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
   more than one.
+- VAG files with more than one channel, and VOC files with parts that repeat, which are played once. The notes in
+  SMAF files. BRSTM files have the place where the music starts again, but are played once too.
 - AMR-WB+, AMR files with more than one channel, and the packets for pauses in which AMR has the noise of
   other formats.
 - LC3plus with error protection, and with lower sample rates than the sound was stored with.
@@ -207,6 +218,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
 - There were no real files for G.728 and G.729.
+- There were no real files for the ADPCM of the Sound Blaster, the PlayStation, the GameCube, the 3DO and Flash.
 - There were no real files for iLBC. How lost packets are made up was not compared with another program.
 - There were no real files for LC3, only those from the encoder of liblc3.
 - There was only one real file for ATRAC9, with two channels. 7.1 was
@@ -240,6 +252,14 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
 - ADPCM of the IMA in WAV files: a step is the sum of up to four parts, and each part is rounded.
   FFmpeg rounds only the sum. The packets for the Xbox have 64 samples, but FFmpeg gives 65.
+- ADPCM of OKI: the same is true for its steps.
+- ADPCM of the Sound Blaster: FFmpeg plays it only half as loud as plain samples, and starts from silence and not
+  from the first byte, which is a whole sample.
+- ADPCM of the PlayStation: if the sound gets too loud, FFmpeg goes on from a sample that is not limited.
+- ADPCM of the GameCube: FFmpeg always rounds down, and the consoles to the nearest sample.
+- 8SVX with deltas: FFmpeg takes the lower half of each byte first. The description of the format and its example have
+  the upper half first, and a real file has five times less noise that way.
+- BRSTM with plain samples: FFmpeg loses some samples at the end.
 - G.726: FFmpeg rounds the size of the steps in another way. With 40 kbit/s, it also forgets twice as fast
   as the standard says. Both make sounds a bit different. libsndfile leaves out a rounding on purpose.
 - G.721 in WAV files has the first sample in the lowest bits, as libsndfile writes and reads it. FFmpeg
@@ -304,7 +324,8 @@ AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrRead
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
-`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`,
+`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
+`vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
 `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
 ```rust
@@ -391,6 +412,9 @@ The decoders are new code. How the formats work was learned from these places:
 - WMA Professional and Lossless: there is no public description. What is known about them comes mostly
   from the decoders of FFmpeg. This is new code, and the source code of FFmpeg was not looked at for it
 - ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
+- ADPCM of Yamaha and OKI: the crate `oxideav-adpcm`. 8SVX: the description of Electronic Arts, by way of the crate
+  `oxideav-iff`. ADPCM of the GameCube: the crate `gc_adpcm`. The other kinds for old computers and consoles, and the
+  files VOC, VAG, SMAF and BRSTM: public descriptions. All were compared with FFmpeg
 - G.722: ITU-T G.722, by way of the crate `oxideav-g722`
 - G.726: ITU-T G.726, compared with the crate `oxideav-adpcm`
 - GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file

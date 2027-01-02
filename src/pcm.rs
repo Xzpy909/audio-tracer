@@ -287,13 +287,13 @@ macro_rules! any_decoder {
         }
 
         impl AnyDecoder {
-            fn as_blocks(&self) -> &dyn BlockDecoder {
+            pub(crate) fn as_blocks(&self) -> &dyn BlockDecoder {
                 match self {
                     $(AnyDecoder::$name(decoder) => &**decoder,)*
                 }
             }
 
-            fn as_blocks_mut(&mut self) -> &mut dyn BlockDecoder {
+            pub(crate) fn as_blocks_mut(&mut self) -> &mut dyn BlockDecoder {
                 match self {
                     $(AnyDecoder::$name(decoder) => &mut **decoder,)*
                 }
@@ -328,7 +328,7 @@ impl AnyDecoder {
         (decoder.block(), decoder.samples_in(decoder.block()))
     }
 
-    fn samples_in(&self, size: usize) -> usize {
+    pub(crate) fn samples_in(&self, size: usize) -> usize {
         self.as_blocks().samples_in(size)
     }
 }

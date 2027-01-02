@@ -3,7 +3,7 @@
 //! Each format has its own module:
 //!
 //! - [`wav`], [`aiff`], [`au`] and [`pcm`] for these files, and samples without compression
-//! - [`adpcm`] for the ADPCM of Microsoft, of the IMA and of telephones (G.726)
+//! - [`adpcm`] for the ADPCM of Microsoft, of the IMA, of telephones (G.726) and of old computers and consoles
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`adx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
@@ -30,6 +30,7 @@
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
+//! - [`voc`], [`vag`], [`svx`], [`smaf`], [`vox`] and [`brstm`] for files of old computers, consoles and phones
 //! - [`wavpack`] for WavPack
 //! - [`wma`] for Windows Media Audio: Standard, Professional and Lossless
 //!
@@ -61,6 +62,7 @@ pub mod ape;
 pub mod atrac9;
 pub mod au;
 pub mod bink;
+pub mod brstm;
 pub mod caf;
 pub mod cook;
 pub mod dsd;
@@ -85,10 +87,15 @@ pub mod real;
 pub mod sbc;
 pub mod shorten;
 pub mod smacker;
+pub mod smaf;
 pub mod speex;
+pub mod svx;
 pub mod truehd;
 pub mod tta;
+pub mod vag;
+pub mod voc;
 pub mod vorbis;
+pub mod vox;
 pub mod wav;
 pub mod wavpack;
 pub mod wma;

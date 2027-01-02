@@ -16,6 +16,8 @@
 //! # Ok::<(), audio_tracer::DecodeError>(())
 //! ```
 
+mod old;
+
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 use crate::pcm::BlockDecoder;
@@ -54,6 +56,47 @@ pub enum Format {
         /// Whether the first sample is in the highest bits of a byte. AU files have it in the lowest.
         high_first: bool,
     },
+    /// The one of Yamaha for the AICA and other chips, for the Dreamcast and mobile phones. WAV files have
+    /// the number 0x20 for it.
+    Yamaha,
+    /// The one of OKI and Dialogic, with 12 bits for the sound, also in `.vox` files. WAV files have the
+    /// numbers 0x10 and 0x17 for it.
+    Oki,
+    /// The one of Creative for newer sound cards, with the number 0x200 in WAV files.
+    Creative,
+    /// The older ones of Creative for the Sound Blaster, with one channel. The first byte of the sound is a
+    /// whole sample.
+    #[non_exhaustive]
+    SoundBlaster {
+        /// The bits of a sample: 2 to 4. With 3, each third sample has only 2.
+        bits: u32,
+    },
+    /// DK4 of Duck, for the first TrueMotion videos. WAV files have the number 0x61 for it.
+    #[non_exhaustive]
+    Dk4 {
+        /// The bytes of a packet.
+        block: usize,
+    },
+    /// DK3 of Duck, which has two channels and 3 bits for a sample. WAV files have the number 0x62 for it.
+    #[non_exhaustive]
+    Dk3 {
+        /// The bytes of a packet.
+        block: usize,
+    },
+    /// The one of Flash videos, with 2 to 5 bits for a sample. Each packet tells how many.
+    Flash,
+    /// The one of the PlayStation, with 28 samples in 16 bytes.
+    PlayStation,
+    /// The one of the GameCube, the Wii and the 3DS, with 14 samples in 8 bytes.
+    #[non_exhaustive]
+    GameCube {
+        /// The factors that a file has for each channel.
+        factors: Vec<[[i16; 2]; 8]>,
+    },
+    /// SDX2 of the 3DO, which has 8 bits for a sample.
+    Sdx2,
+    /// CBD2 of the 3DO, which has 8 bits for a sample too.
+    Cbd2,
 }
 
 impl Format {
@@ -73,6 +116,32 @@ impl Format {
     pub fn g726(bits: u32, high_first: bool) -> Self {
         Format::G726 { bits, high_first }
     }
+
+    /// [`Format::SoundBlaster`] with 2 to 4 bits for a sample.
+    pub fn sound_blaster(bits: u32) -> Self {
+        Format::SoundBlaster { bits }
+    }
+
+    /// [`Format::Dk4`] with packets of this many bytes.
+    pub fn dk4(block: usize) -> Self {
+        Format::Dk4 { block }
+    }
+
+    /// [`Format::Dk3`] with packets of this many bytes.
+    pub fn dk3(block: usize) -> Self {
+        Format::Dk3 { block }
+    }
+
+    /// [`Format::GameCube`] with the factors for each channel.
+    pub fn gamecube(factors: Vec<[[i16; 2]; 8]>) -> Self {
+        Format::GameCube { factors }
+    }
+
+    /// Whether a packet has all that is needed to decode it.
+    fn is_alone(&self) -> bool {
+        use Format::*;
+        matches!(self, Microsoft { .. } | Ima { .. } | Xbox | Dk4 { .. } | Dk3 { .. } | Flash)
+    }
 }
 
 const CUT_OFF: DecodeError = DecodeError::Invalid("an ADPCM packet is cut off");
@@ -86,8 +155,11 @@ pub struct Decoder {
     /// In the order in which the channels are stored.
     stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
-    /// Only [`Format::Apple`] and [`Format::G726`] need what was before a packet.
+    /// What was before a packet, which only some formats need.
     states: Vec<Ima>,
+    old: Vec<old::State>,
+    /// If there was a packet before.
+    has_started: bool,
     telephone: g726::State,
 }
 
@@ -108,6 +180,18 @@ impl Decoder {
             Format::G726 { bits, .. } if !(2..=5).contains(&bits) => {
                 return Err(DecodeError::Unsupported("G.726 samples of this size"))
             }
+            Format::SoundBlaster { bits } if !(2..=4).contains(&bits) => {
+                return Err(DecodeError::Unsupported("ADPCM samples of this size"))
+            }
+            Format::SoundBlaster { .. } if speakers.len() != 1 => {
+                return Err(DecodeError::Unsupported("this ADPCM with more than one channel"))
+            }
+            Format::Dk3 { .. } if speakers.len() != 2 => {
+                return Err(DecodeError::Unsupported("this ADPCM without two channels"))
+            }
+            Format::GameCube { ref factors } if factors.len() != speakers.len() => {
+                return Err(DecodeError::Invalid("each channel of ADPCM needs its factors"))
+            }
             _ => {}
         }
         let states = vec![Ima::default(); speakers.len()];
@@ -117,6 +201,8 @@ impl Decoder {
             stored: speakers.to_vec(),
             speakers: Speaker::sorted(speakers),
             states,
+            old: vec![old::State::default(); speakers.len()],
+            has_started: false,
             telephone: g726::State::default(),
         };
         if decoder.samples() == 0 {
@@ -137,14 +223,20 @@ impl Decoder {
 
     /// The bytes of a packet. The last one of a file can have less.
     ///
-    /// [`Format::G726`] has no packets. This is a size that fits, and any other is fine too if no sample
-    /// is in two packets.
+    /// Some formats have no packets, such as [`Format::G726`] and [`Format::Yamaha`]. This is a size that
+    /// fits, and any other is fine too if no sample is in two packets.
     pub fn block(&self) -> usize {
         match self.format {
-            Format::Microsoft { block, .. } | Format::Ima { block, .. } => block,
+            Format::Microsoft { block, .. }
+            | Format::Ima { block, .. }
+            | Format::Dk4 { block }
+            | Format::Dk3 { block } => block,
             Format::Xbox => 36 * self.speakers.len(),
             Format::Apple => 34 * self.speakers.len(),
             Format::G726 { bits, .. } => 512 * bits as usize,
+            Format::PlayStation => 16 * 64 * self.speakers.len(),
+            Format::GameCube { .. } => 8 * 128 * self.speakers.len(),
+            _ => 2048 * self.speakers.len(),
         }
     }
 
@@ -167,6 +259,21 @@ impl Decoder {
             Format::Xbox => after_head(4).map(|size| (1 + size / (4 * channels) * 8).min(64)),
             Format::Apple => after_head(34).map(|_| 64),
             Format::G726 { bits, .. } => Some(size * 8 / bits as usize),
+            Format::Yamaha | Format::Oki | Format::Creative => Some(2 * size / channels),
+            Format::SoundBlaster { bits } => {
+                let start = usize::from(!self.has_started);
+                size.checked_sub(start)
+                    .map(|size| start + size * (8 / bits as usize + bits as usize % 2))
+            }
+            Format::Dk4 { .. } => after_head(4).map(|size| 1 + 2 * size / channels),
+            Format::Dk3 { .. } => Some(old::dk3_length(size)),
+            Format::Flash => Some(1),
+            Format::PlayStation => Some(size / (16 * channels) * 28),
+            Format::GameCube { .. } => {
+                let rest = size % (8 * channels) / channels;
+                Some(size / (8 * channels) * 14 + rest.saturating_sub(1) * 2)
+            }
+            Format::Sdx2 | Format::Cbd2 => Some(size / channels),
         };
         samples.unwrap_or(0)
     }
@@ -174,20 +281,27 @@ impl Decoder {
     /// Forgets the last packet. Use this before a packet from another place of the stream.
     pub fn reset(&mut self) {
         self.states.fill(Ima::default());
+        self.old.fill(old::State::default());
+        self.has_started = false;
         self.telephone = g726::State::default();
     }
 
     /// Decodes a packet.
     ///
-    /// Only [`Format::Apple`] and [`Format::G726`] depend on the packet before. Without it, the sound is
-    /// a bit different at first.
+    /// Some formats, such as [`Format::Apple`] and [`Format::Yamaha`], depend on the packet before. Without
+    /// it, the sound is different at first.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
-        let has_packets = !matches!(self.format, Format::G726 { .. });
-        let packet = if has_packets { &packet[..packet.len().min(self.block())] } else { packet };
+        let has_packets = self.format.is_alone() || self.format == Format::Apple;
+        let packet = if has_packets && self.format != Format::Flash {
+            &packet[..packet.len().min(self.block())]
+        } else {
+            packet
+        };
         let length = self.samples_in(packet.len());
         if length == 0 {
             return Err(CUT_OFF);
         }
+        let count = self.speakers.len();
         let channels = match &self.format {
             Format::Microsoft { more_factors, .. } => {
                 decode_microsoft(packet, self.speakers.len(), length, more_factors)?
@@ -211,8 +325,100 @@ impl Decoder {
                 };
                 vec![samples]
             }
+            Format::Yamaha => self.codes(packet, false, old::State::yamaha),
+            Format::Oki => self.codes(packet, true, old::State::oki),
+            Format::Creative => self.codes(packet, true, old::State::creative),
+            &Format::SoundBlaster { bits } => {
+                let state = &mut self.old[0];
+                let mut samples = Vec::with_capacity(length);
+                let start = usize::from(!self.has_started);
+                if start == 1 {
+                    state.last = (i32::from(packet[0]) - 128) * 128;
+                    samples.push(state.last * 2);
+                }
+                for &byte in &packet[start..] {
+                    match bits {
+                        4 => samples
+                            .extend([byte >> 4, byte & 15].map(|x| state.sound_blaster(x, 4, 0))),
+                        3 => {
+                            samples.extend(
+                                [byte >> 5, byte >> 2 & 7].map(|x| state.sound_blaster(x, 3, 0)),
+                            );
+                            samples.push(state.sound_blaster(byte & 3, 2, 0));
+                        }
+                        _ => samples
+                            .extend([6, 4, 2, 0].map(|i| state.sound_blaster(byte >> i & 3, 2, 2))),
+                    }
+                }
+                vec![samples]
+            }
+            Format::Dk4 { .. } => {
+                let (heads, codes) = packet.split_at(4 * count);
+                let mut channels = Vec::new();
+                for (head, state) in heads.chunks_exact(4).zip(&mut self.old) {
+                    let last = i16::from_le_bytes([head[0], head[1]]).into();
+                    *state =
+                        old::State { last, before: 0, step: Ima::new(last, head[2])?.step.into() };
+                    channels.push(vec![last]);
+                }
+                for (channel, more) in
+                    channels.iter_mut().zip(self.codes(codes, true, old::State::duck))
+                {
+                    channel.extend(more);
+                }
+                channels
+            }
+            Format::Dk3 { .. } => old::decode_dk3(packet)?,
+            Format::Flash => old::decode_flash(packet, count)?,
+            Format::PlayStation => {
+                let mut channels = vec![Vec::with_capacity(length); count];
+                for blocks in packet.chunks_exact(16 * count) {
+                    for (i, block) in blocks.chunks_exact(16).enumerate() {
+                        self.old[i].playstation(block, &mut channels[i])?;
+                    }
+                }
+                channels
+            }
+            Format::GameCube { factors } => {
+                let mut channels = vec![Vec::with_capacity(length); count];
+                for blocks in packet.chunks(8 * count) {
+                    for (i, block) in
+                        blocks.chunks_exact((blocks.len() / count).max(1)).take(count).enumerate()
+                    {
+                        self.old[i].gamecube(block, &factors[i], &mut channels[i]);
+                    }
+                }
+                channels
+            }
+            Format::Sdx2 | Format::Cbd2 => {
+                let is_cube = self.format == Format::Cbd2;
+                let states = self.old.iter_mut().enumerate();
+                let codes = |i: usize| packet[..length * count].iter().skip(i).step_by(count);
+                states
+                    .map(|(i, x)| codes(i).map(|&code| x.power(code, is_cube)).collect())
+                    .collect()
+            }
         };
+        self.has_started = true;
         Ok(Frame::from_whole(self.sample_rate, &self.stored, &channels, 16))
+    }
+}
+
+impl Decoder {
+    /// Decodes codes with 4 bits, where the channels take turns.
+    fn codes(
+        &mut self,
+        data: &[u8],
+        high_first: bool,
+        next: impl Fn(&mut old::State, u8) -> i32,
+    ) -> Vec<Vec<i32>> {
+        let count = self.old.len();
+        let length = 2 * data.len() / count;
+        let code = |i: usize| data[i / 2] >> if (i % 2 == 1) == high_first { 0 } else { 4 } & 15;
+        let states = self.old.iter_mut().enumerate();
+        states
+            .map(|(i, state)| (0..length).map(|k| next(state, code(k * count + i))).collect())
+            .collect()
     }
 }
 
