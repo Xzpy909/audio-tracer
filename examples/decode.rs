@@ -7,9 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, aob, ape, au, bink, brstm, caf, dsd, dts, g722, g729, gsm, hca, ilbc, lc3,
-    mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd, tta, vag, voc,
-    vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    ac3, adx, aiff, amr, aob, ape, au, bink, brstm, caf, dsd, dts, g722, g729, games, gsm, hca,
+    ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd, tta,
+    vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -131,6 +131,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             for packet in wavpack::WavPackReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
+        }
+        _ if games::Kind::find(&file).is_some() => {
+            games::GameFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         b"Creative" => voc::VocFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
         [0, 0, 1, 0xba, ..] => {

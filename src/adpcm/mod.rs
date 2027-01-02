@@ -16,7 +16,7 @@
 //! # Ok::<(), audio_tracer::DecodeError>(())
 //! ```
 
-mod old;
+pub(crate) mod old;
 
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};

@@ -5,9 +5,10 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
     ac3, adpcm, adx, aiff, alac, amr, aob, ape, au, bink, brstm, caf, cook, dsd, dts, g722, g7231,
-    g728, g729, gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten,
-    smacker, smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError,
-    Frame, Speaker,
+    g728, g729,
+    games::{self, GameFile},
+    gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten, smacker, smaf,
+    speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -53,6 +54,10 @@ fn decode_aob(file: &[u8]) -> Results {
 fn decode_brstm(file: &[u8]) -> Results {
     brstm::BrstmFile::new(file)
         .map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_game(file: &[u8]) -> Results {
+    GameFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
 fn decode_smaf(file: &[u8]) -> Results {
@@ -469,6 +474,17 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_dts, data!("detail-7.1.dts")),
     (decode_vag, data!("random.vag")),
     (decode_brstm, data!("random-stereo.brstm")),
+    (decode_game, data!("random-ima.aud")),
+    (decode_game, data!("random-packed.aud")),
+    (decode_game, data!("random-8bit.sol")),
+    (decode_game, data!("random-old.sol")),
+    (decode_game, data!("random-16bit.sol")),
+    (decode_game, data!("random-tracks.str")),
+    (decode_game, data!("random-maxis.xa")),
+    (decode_game, data!("random-stereo.roq")),
+    (decode_game, data!("random-mono.roq")),
+    (decode_game, data!("random-stereo.mve")),
+    (decode_game, data!("random-stereo.thp")),
     (decode_svx, data!("random-fibonacci.8svx")),
     (decode_voc, data!("random.voc")),
     (decode_smaf, data!("random.mmf")),
@@ -1834,4 +1850,33 @@ fn random_packets_do_not_panic() {
         file[position] = 0;
         let _ = decode_wav(&file);
     }
+}
+
+#[test]
+fn sound_of_games() {
+    check(decode_game(data!("random-ima.aud")), data!("random-ima.aud.f32"), 0.0);
+    check(decode_game(data!("random-packed.aud")), data!("random-packed.aud.f32"), 0.0);
+    check(decode_game(data!("random-8bit.sol")), data!("random-8bit.sol.f32"), 0.0);
+    check(decode_game(data!("random-old.sol")), data!("random-old.sol.f32"), 0.0);
+    check(decode_game(data!("random-16bit.sol")), data!("random-16bit.sol.f32"), 0.0);
+    check(decode_game(data!("random-tracks.str")), data!("random-tracks.str.f32"), 0.0);
+    check(decode_game(data!("random-maxis.xa")), data!("random-maxis.xa.f32"), 0.0);
+    check(decode_game(data!("random-stereo.roq")), data!("random-stereo.roq.f32"), 0.0);
+    check(decode_game(data!("random-mono.roq")), data!("random-mono.roq.f32"), 0.0);
+    check(decode_game(data!("random-stereo.mve")), data!("random-stereo.mve.f32"), 0.0);
+    check(decode_game(data!("random-stereo.thp")), data!("random-stereo.thp.f32"), 0.0);
+
+    let file = data!("random-tracks.str");
+    let (first, second) = (GameFile::new(file).unwrap(), GameFile::with_track(file, 1).unwrap());
+    assert_eq!((first.kind(), first.tracks()), (games::Kind::CdXa, 2));
+    assert!(first.frames().ne(second.frames()));
+    assert!(GameFile::with_track(file, 2).is_err());
+    // Samples with 8 bits
+    let mut wide = file[..2352].to_vec();
+    wide[19] = 0x10;
+    wide[24..][..18 * 128].fill(0);
+    wide[24 + 16..][..4].copy_from_slice(&[0x40, 0, 0, 0xc0]);
+    let frame = GameFile::new(&wide).unwrap().frames().next().unwrap().unwrap();
+    let sound = frame.channels()[0].to_vec();
+    assert_eq!((sound.len(), sound[0], sound[3 * 28]), (18 * 112, 0.5, -0.5));
 }

@@ -6,7 +6,7 @@ use crate::error::Result;
 
 /// What a channel knows from the samples before.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct State {
+pub(crate) struct State {
     pub last: i32,
     pub before: i32,
     /// The size of the steps, or its place in a table.
