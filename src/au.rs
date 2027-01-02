@@ -10,6 +10,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use crate::adpcm;
 use crate::chunks::Order;
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
@@ -41,13 +42,20 @@ impl<'a> AuFile<'a> {
         let (start, size) = (field(1)? as usize, field(2)?);
         let (code, sample_rate) = (field(3)?, field(4)? as u32);
         let channels = field(5)? as usize;
+        let telephone = match code {
+            23 => Some(adpcm::Format::g726(4, false)),
+            25 => Some(adpcm::Format::g726(3, false)),
+            26 => Some(adpcm::Format::g726(5, false)),
+            _ => None,
+        };
         let (encoding, bytes) = match code {
+            _ if telephone.is_some() => (Encoding::Signed, 2),
+            24 => return Err(DecodeError::Unsupported("G.722 in an AU file")),
             1 => (Encoding::MuLaw, 1),
             2..=5 => (Encoding::Signed, code as usize - 1),
             6 => (Encoding::Float, 4),
             7 => (Encoding::Float, 8),
             27 => (Encoding::ALaw, 1),
-            23..=26 => return Err(DecodeError::Unsupported("ADPCM in an AU file")),
             _ => return Err(DecodeError::Unsupported("this kind of sound in an AU file")),
         };
         if !(1..=0xffff).contains(&channels) || sample_rate == 0 || start < 24 {
@@ -56,6 +64,10 @@ impl<'a> AuFile<'a> {
         let data = file.get(start..).ok_or(cut_off)?;
         // Programs that write to a pipe do not know the size.
         let size = if size == 0xffff_ffff { data.len() } else { data.len().min(size as usize) };
+        if let Some(format) = telephone {
+            let decoder = adpcm::Decoder::new(format, sample_rate, &Speaker::usual(channels))?;
+            return Ok(AuFile(PcmFile::with_blocks(decoder, &data[..size], None)));
+        }
         let format = Format::new(encoding, bytes, order == Order::Big);
         PcmFile::new(format, sample_rate, &Speaker::usual(channels), &data[..size]).map(AuFile)
     }

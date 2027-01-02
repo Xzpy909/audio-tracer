@@ -3,13 +3,14 @@
 //! Each format has its own module:
 //!
 //! - [`wav`], [`aiff`], [`au`] and [`pcm`] for these files, and samples without compression
-//! - [`adpcm`] for the ADPCM of Microsoft and of the IMA
+//! - [`adpcm`] for the ADPCM of Microsoft, of the IMA and of telephones (G.726)
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`ape`] for Monkey's Audio
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
+//! - [`g722`] and [`gsm`] for these formats of telephones
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs
 //! - [`mp1`] for MP1, also known as MPEG audio layer I
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
@@ -48,6 +49,8 @@ pub mod au;
 pub mod caf;
 pub mod dsd;
 pub mod dts;
+pub mod g722;
+pub mod gsm;
 pub mod lpcm;
 pub mod mp1;
 pub mod mp2;
@@ -71,6 +74,7 @@ mod crc;
 mod dct;
 mod error;
 mod frame;
+mod g726;
 mod labels;
 mod low_bits;
 mod tags;

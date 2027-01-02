@@ -18,6 +18,8 @@
 
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
+use crate::pcm::BlockDecoder;
+use crate::{bits, g726, low_bits};
 
 /// The kinds of ADPCM. They have 4 bits for a sample if nothing else is said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +45,15 @@ pub enum Format {
     Xbox,
     /// The one of the IMA as in the files of Apple, where its name is `ima4`.
     Apple,
+    /// G.726, the one of telephones, with one channel. With 4 bits it is also known as G.721, and with
+    /// 3 or 5 as G.723. That is not G.723.1, which is another format.
+    #[non_exhaustive]
+    G726 {
+        /// The bits of a sample: 2 to 5.
+        bits: u32,
+        /// Whether the first sample is in the highest bits of a byte. AU files have it in the lowest.
+        high_first: bool,
+    },
 }
 
 impl Format {
@@ -55,6 +66,12 @@ impl Format {
     /// [`Format::Ima`] with packets of this many bytes, and 3 or 4 bits for a sample.
     pub fn ima(block: usize, bits: u32) -> Self {
         Format::Ima { block, bits }
+    }
+
+    /// [`Format::G726`] with 2 to 5 bits for a sample. `high_first` tells whether the first sample is in
+    /// the highest bits of a byte.
+    pub fn g726(bits: u32, high_first: bool) -> Self {
+        Format::G726 { bits, high_first }
     }
 }
 
@@ -69,8 +86,9 @@ pub struct Decoder {
     /// In the order in which the channels are stored.
     stored: Vec<Speaker>,
     speakers: Vec<Speaker>,
-    /// Only [`Format::Apple`] needs what was before a packet.
+    /// Only [`Format::Apple`] and [`Format::G726`] need what was before a packet.
     states: Vec<Ima>,
+    telephone: g726::State,
 }
 
 impl Decoder {
@@ -84,6 +102,12 @@ impl Decoder {
             Format::Ima { bits, .. } if !matches!(bits, 3 | 4) => {
                 return Err(DecodeError::Unsupported("ADPCM samples of this size"))
             }
+            Format::G726 { .. } if speakers.len() > 1 => {
+                return Err(DecodeError::Unsupported("G.726 with more than one channel"))
+            }
+            Format::G726 { bits, .. } if !(2..=5).contains(&bits) => {
+                return Err(DecodeError::Unsupported("G.726 samples of this size"))
+            }
             _ => {}
         }
         let states = vec![Ima::default(); speakers.len()];
@@ -93,6 +117,7 @@ impl Decoder {
             stored: speakers.to_vec(),
             speakers: Speaker::sorted(speakers),
             states,
+            telephone: g726::State::default(),
         };
         if decoder.samples() == 0 {
             return Err(DecodeError::Invalid("the packets of ADPCM are too small"));
@@ -110,16 +135,16 @@ impl Decoder {
         &self.speakers
     }
 
-    pub(crate) fn stored_speakers(&self) -> &[Speaker] {
-        &self.stored
-    }
-
     /// The bytes of a packet. The last one of a file can have less.
+    ///
+    /// [`Format::G726`] has no packets. This is a size that fits, and any other is fine too if no sample
+    /// is in two packets.
     pub fn block(&self) -> usize {
         match self.format {
             Format::Microsoft { block, .. } | Format::Ima { block, .. } => block,
             Format::Xbox => 36 * self.speakers.len(),
             Format::Apple => 34 * self.speakers.len(),
+            Format::G726 { bits, .. } => 512 * bits as usize,
         }
     }
 
@@ -141,27 +166,24 @@ impl Decoder {
             // The last four bits are not used.
             Format::Xbox => after_head(4).map(|size| (1 + size / (4 * channels) * 8).min(64)),
             Format::Apple => after_head(34).map(|_| 64),
+            Format::G726 { bits, .. } => Some(size * 8 / bits as usize),
         };
         samples.unwrap_or(0)
-    }
-
-    /// The samples of many packets that follow each other.
-    pub(crate) fn total_samples(&self, size: usize) -> u64 {
-        let whole = (size / self.block()) as u64 * self.samples() as u64;
-        whole + self.samples_in(size % self.block()) as u64
     }
 
     /// Forgets the last packet. Use this before a packet from another place of the stream.
     pub fn reset(&mut self) {
         self.states.fill(Ima::default());
+        self.telephone = g726::State::default();
     }
 
     /// Decodes a packet.
     ///
-    /// Only [`Format::Apple`] depends on the packet before. Without it, the sound is a bit different
-    /// at first.
+    /// Only [`Format::Apple`] and [`Format::G726`] depend on the packet before. Without it, the sound is
+    /// a bit different at first.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
-        let packet = &packet[..packet.len().min(self.block())];
+        let has_packets = !matches!(self.format, Format::G726 { .. });
+        let packet = if has_packets { &packet[..packet.len().min(self.block())] } else { packet };
         let length = self.samples_in(packet.len());
         if length == 0 {
             return Err(CUT_OFF);
@@ -176,8 +198,47 @@ impl Decoder {
                 let parts = self.states.iter_mut().zip(packet.chunks_exact(34));
                 parts.map(|(state, part)| state.decode_apple(part)).collect::<Result<_>>()?
             }
+            &Format::G726 { bits, high_first } => {
+                let mut next = |code| self.telephone.next(code as u8, bits);
+                let samples = if high_first {
+                    let mut reader = bits::BitReader::new(packet);
+                    let codes = (0..length).map(|_| reader.bits(bits));
+                    codes.map(|code| code.map(&mut next)).collect::<Result<_>>()?
+                } else {
+                    let mut reader = low_bits::BitReader::new(packet);
+                    let codes = (0..length).map(|_| reader.bits(bits));
+                    codes.map(|code| code.map(&mut next)).collect::<Result<_>>()?
+                };
+                vec![samples]
+            }
         };
         Ok(Frame::from_whole(self.sample_rate, &self.stored, &channels, 16))
+    }
+}
+
+impl BlockDecoder for Decoder {
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    fn speakers(&self) -> &[Speaker] {
+        &self.speakers
+    }
+
+    fn stored_speakers(&self) -> &[Speaker] {
+        &self.stored
+    }
+
+    fn block(&self) -> usize {
+        Decoder::block(self)
+    }
+
+    fn samples_in(&self, size: usize) -> usize {
+        Decoder::samples_in(self, size)
+    }
+
+    fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
+        Decoder::decode(self, packet)
     }
 }
 

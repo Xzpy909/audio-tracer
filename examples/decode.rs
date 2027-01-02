@@ -7,8 +7,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, aiff, ape, au, caf, dsd, dts, mp1, mp2, mp3, musepack, truehd, tta, vorbis, wav, wavpack,
-    wma, DecodeError, Frame,
+    ac3, aiff, ape, au, caf, dsd, dts, g722, gsm, mp1, mp2, mp3, musepack, truehd, tta, vorbis,
+    wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let has_room = !options.is_empty();
     let mut arguments = arguments.into_iter();
     let input = arguments.next().ok_or("usage: decode INPUT [OUTPUT] [--room]")?;
-    let file = std::fs::read(input)?;
+    let file = std::fs::read(&input)?;
 
     // Some files start with tags for the title and the like.
     let sound = file.get(tag_size(&file)..).unwrap_or(&[]);
@@ -43,6 +43,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let start = Instant::now();
     match &sound[..sound.len().min(8)] {
+        // Nothing in such a file tells what it is.
+        _ if input.ends_with(".g722") => {
+            g722::G722File::new(&file).frames().for_each(|frame| output.add(frame))
+        }
+        _ if input.ends_with(".gsm") => {
+            gsm::GsmFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
         [b'O', b'g', b'g', b'S', ..] => {
             vorbis::OggFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
