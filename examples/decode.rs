@@ -8,7 +8,7 @@ use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
     ac3, adx, aiff, ape, au, bink, caf, dsd, dts, g722, gsm, hca, mp1, mp2, mp3, musepack, sbc,
-    smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
+    shorten, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -124,6 +124,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'B', b'I', b'K', ..] | [b'K', b'B', b'2', ..] => {
             bink::BinkFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'a', b'j', b'k', b'g', ..] => {
+            shorten::ShortenFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'S', b'M', b'K', ..] => {
             smacker::SmackerFile::new(&file)?.frames().for_each(|frame| output.add(frame))

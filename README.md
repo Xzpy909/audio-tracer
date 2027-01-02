@@ -35,6 +35,7 @@ These formats work:
 | WavPack | All that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
 | Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
 | TTA | Up to 24 bits and any number of channels, also with a password |
+| Shorten | Files of version 1 to 3 (`.shn`) with 8 or 16 bits and any number of channels |
 | DSD | DSF and DFF files, also compressed as DST. The bits can be read as they are, or as normal samples |
 | MP1 | With one or two channels, also with the low sample rates of MPEG-2 |
 | MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
@@ -73,6 +74,7 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - LPCM is identical, in one real file from a camera with the packets of Blu-ray, 6 real files from
   DVDs, and about 190 random ones, apart from the places below. All real files have two channels.
 - TTA is identical, in 3 real files and 240 random ones.
+- Shorten is identical, in 2 real files and 54 random ones.
 - WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
   with FFmpeg in 26 real files. It is identical, apart from rounding of floating point samples in one
   file by FFmpeg. The checksums of 61 files with DSD are right. The filter for DSD is an own one, so
@@ -107,8 +109,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 Damaged files give errors, and never a panic.
 
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
-and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1
-and ALAC, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
+and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
+ALAC and Shorten, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
 For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX and the formats of telephones take 1 millisecond or less, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
@@ -130,6 +132,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - Lossless DTS-HD with channels of different sample rates, or with only one low frequency sample for
   128 others. This gives the normal DTS frame.
 - Monkey's Audio before version 3.80, and with floating point samples.
+- Shorten with A-law or mu-law, and its version 0.
 - WavPack before version 4, and TTA with floating point samples.
 - ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
   more than one.
@@ -240,7 +243,7 @@ for packet in Ac3Reader::new(&file) {
 DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
-`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
+`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
 `aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `gsm::GsmFile`, `adx::AdxFile`,
 `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
@@ -321,6 +324,7 @@ The decoders are new code. How the formats work was learned from these places:
 - Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
+- Shorten: the crate `oxideav-shorten` and public descriptions, compared with FFmpeg
 - Musepack: the crates `oxideav-musepack` and `musepack-rs`
 - WMA Standard: the crate `oxideav-wma`, compared with FFmpeg. The tables of numbers are not from there,
   see below
