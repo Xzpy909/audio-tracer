@@ -202,7 +202,8 @@ impl Stream {
                     *sum = bits.flag()?;
                 }
             } else if block == 0 {
-                return Err(DAMAGED);
+                // The sound in old RealAudio files leaves this out
+                state.sums.fill(false);
             }
             state.sums[count..].fill(false);
         }
@@ -266,7 +267,8 @@ impl Stream {
                 let offset = ((state.coarse_offset - 15) * 16 + channel.fine_offset) * 4;
                 channel.allocation.offset = offset;
                 let Channel { allocation, exponents, levels, .. } = channel;
-                allocate(&state.settings, allocation, header.rate_index, exponents, levels);
+                let rate = (header.rate_index, header.halvings);
+                allocate(&state.settings, allocation, rate, exponents, levels);
             }
         }
 

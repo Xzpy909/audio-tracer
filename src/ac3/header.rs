@@ -25,6 +25,8 @@ pub(super) struct Header {
     pub sample_rate: u32,
     /// Which tables are for this sample rate.
     pub rate_index: usize,
+    /// How many times the sample rate is halved, as in old extensions of AC-3.
+    pub halvings: u32,
     /// How many blocks of 256 samples there are.
     pub blocks: usize,
     /// The arrangement of the channels.
@@ -102,9 +104,9 @@ impl Header {
             is_first_kind: false,
             number: 0,
             size: 2 * words as usize,
-            // Old extensions with half and a quarter of the rate
             sample_rate: rate >> version.saturating_sub(8),
             rate_index,
+            halvings: version.saturating_sub(8),
             blocks: 6,
             mode,
             low_frequency,
@@ -171,6 +173,7 @@ impl Header {
             size,
             sample_rate,
             rate_index,
+            halvings: 0,
             blocks,
             mode,
             low_frequency,
