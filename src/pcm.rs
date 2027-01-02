@@ -362,7 +362,7 @@ impl BlockDecoder for Decoder {
 }
 
 /// Damaged files can have values that are not numbers.
-fn finite(sample: f32) -> f32 {
+pub(crate) fn finite(sample: f32) -> f32 {
     if sample.is_finite() {
         sample
     } else {

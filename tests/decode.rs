@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd, dts, g722,
-    g7231, g728, g729,
+    ac3, adpcm, adx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd, dts,
+    g722, g7231, g728, g729,
     games::{self, GameFile},
     gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten, smacker,
     smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
@@ -224,6 +224,10 @@ fn decode_wma(file: &[u8]) -> Results {
     file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_als(file: &[u8]) -> Results {
+    als::AlsFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 fn decode_dfpwm(file: &[u8]) -> Results {
     dfpwm::DfpwmFile::new(file).frames().collect()
 }
@@ -433,6 +437,10 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_au, data!("tones-4-bit.au")),
     (decode_g722, data!("random-mono.g722")),
     (decode_dfpwm, data!("random.dfpwm")),
+    (decode_als, data!("random-stereo.als.mp4")),
+    (decode_als, data!("random-chances.als.mp4")),
+    (decode_als, data!("random-5.0.als.mp4")),
+    (decode_als, data!("random-float.als.mp4")),
     (decode_s302m, data!("random.s302m")),
     (decode_aiff, data!("random-mace-3.aifc")),
     (decode_aiff, data!("random-mace-6.aifc")),
@@ -615,6 +623,29 @@ fn dts_with_a_back_center() {
 fn alac() {
     // This comparison is with the decoder of Apple.
     check(decode_alac(data!("random-stereo.alac")), data!("random-stereo.alac.f32"), 0.0);
+}
+
+#[test]
+fn als() {
+    check(decode_als(data!("random-stereo.als.mp4")), data!("random-stereo.als.mp4.f32"), 0.0);
+    check(decode_als(data!("random-chances.als.mp4")), data!("random-chances.als.mp4.f32"), 0.0);
+    check(decode_als(data!("random-5.0.als.mp4")), data!("random-5.0.als.mp4.f32"), 0.0);
+    check(decode_als(data!("random-float.als.mp4")), data!("random-float.als.mp4.f32"), 0.0);
+
+    // The same without MP4 around it: the settings, and then the packet
+    let file = data!("random-stereo.als.mp4");
+    let start = file.windows(4).position(|name| name == b"ALS\0").unwrap();
+    let settings = &file[start..][..30];
+    let packet = file.windows(4).position(|name| name == b"mdat").unwrap() + 4;
+    let plain = [settings, &file[packet..]].concat();
+    check(decode_als(&plain), data!("random-stereo.als.mp4.f32"), 0.0);
+
+    let mut decoder = als::Decoder::new(settings).unwrap();
+    let mut packet = &file[packet..];
+    let frames = std::iter::from_fn(|| {
+        Some(decoder.decode(&mut packet)).filter(|frame| !matches!(frame, Ok(f) if f.is_empty()))
+    });
+    check(frames.collect(), data!("random-stereo.als.mp4.f32"), 0.0);
 }
 
 #[test]
