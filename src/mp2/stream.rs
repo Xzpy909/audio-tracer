@@ -80,16 +80,25 @@ impl<'a> LayerReader<'a> {
     /// The bytes of the frame at a place, without those that are added to some.
     fn size(&self, at: usize, header: &Header) -> Option<usize> {
         header.size.map(|size| size - header.padding).or(self.free_size).or_else(|| {
-            // Without a bitrate, only the next two frames tell where this one ends
-            let next = |at| self.header(at).filter(|next| next.is_like(header));
-            (HEADER_SIZE..MAX_FREE_SIZE).find(|size| {
-                let second = at + size + header.padding;
-                second == self.file.len()
-                    || next(second).is_some_and(|header| {
-                        let third = second + size + header.padding;
-                        third == self.file.len() || next(third).is_some()
-                    })
-            })
+            let size = self.measure(at, header)?;
+            // If the start of the next frame is damaged, that was the size of two
+            let next = at + size + header.padding;
+            let size_of_next = self.header(next).and_then(|header| self.measure(next, &header));
+            Some(size_of_next.map_or(size, |next| next.min(size)))
+        })
+    }
+
+    /// Finds the size from where the next two frames start, as a frame without a bitrate does not say it.
+    fn measure(&self, at: usize, header: &Header) -> Option<usize> {
+        let next = |at| self.header(at).filter(|next| next.is_like(header));
+        let end = self.file.len();
+        (HEADER_SIZE..MAX_FREE_SIZE).find(|size| {
+            let second = at + size + header.padding;
+            second == end
+                || next(second).is_some_and(|header| {
+                    let third = second + size + header.padding;
+                    third >= end || next(third).is_some()
+                })
         })
     }
 }
