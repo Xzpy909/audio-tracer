@@ -1,4 +1,5 @@
-//! BRSTM files with music of Wii games. They end with `.brstm`.
+//! BRSTM, BCSTM and BFSTM files with music of games for the Wii, 3DS, Wii U and Switch. They end with
+//! `.brstm`, `.bcstm` and `.bfstm`.
 //!
 //! ```no_run
 //! let file = std::fs::read("calypso.brstm")?;
@@ -16,7 +17,7 @@ use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 use crate::pcm::{self, AnyDecoder, Encoding, Format};
 
-/// A BRSTM file in memory.
+/// A BRSTM, BCSTM or BFSTM file in memory.
 #[derive(Clone, Debug)]
 pub struct BrstmFile<'a> {
     decoder: AnyDecoder,
@@ -40,45 +41,67 @@ const DAMAGED: DecodeError = DecodeError::Invalid("the format of a BRSTM file is
 impl<'a> BrstmFile<'a> {
     /// Reads the start of a file. If the file is cut off, it has the sound up to there.
     pub fn new(file: &'a [u8]) -> Result<Self> {
-        if !file.starts_with(b"RSTM\xfe\xff") {
-            return Err(DecodeError::Invalid("this is not a BRSTM file"));
-        }
-        let number = |data: &[u8], start| {
-            Order::Big.field(data, start, 4).map(|x| x as usize).ok_or(CUT_OFF)
+        // The sign at the start also shows which byte of a number comes first
+        let (order, is_old) = match file.first_chunk() {
+            Some(b"RSTM\xfe\xff") => (Order::Big, true),
+            Some(b"CSTM\xfe\xff" | b"FSTM\xfe\xff") => (Order::Big, false),
+            Some(b"CSTM\xff\xfe" | b"FSTM\xff\xfe") => (Order::Little, false),
+            _ => return Err(DecodeError::Invalid("this is not a BRSTM file")),
         };
-        let head = file.get(number(file, 16)?..).ok_or(CUT_OFF)?;
-        if !head.starts_with(b"HEAD") {
+        let number =
+            |data: &[u8], start| order.field(data, start, 4).map(|x| x as usize).ok_or(CUT_OFF);
+        let after = |data: &'a [u8], start: usize| data.get(start..).ok_or(CUT_OFF);
+        let head = after(file, number(file, if is_old { 16 } else { 24 })?)?;
+        if !head.starts_with(if is_old { b"HEAD" } else { b"INFO" }) {
             return Err(DAMAGED);
         }
         // The places count from here
-        let head = &head[8..];
-        let settings = head.get(number(head, 4)?..).ok_or(CUT_OFF)?;
-        let &[codec, has_loop, count, _, a, b, ..] = settings else { return Err(CUT_OFF) };
-        let sample_rate = u32::from(u16::from_be_bytes([a, b]));
+        let head = after(head, 8)?;
+        let settings = after(head, number(head, 4)?)?;
+        let &[codec, has_loop, count, ..] = settings else { return Err(CUT_OFF) };
         let count = usize::from(count);
+        // The newer files have 4 bytes for the sample rate, and say where the sound is at the end
+        let (sample_rate, start, sizes) = if is_old {
+            let rate = order.field(settings, 4, 2).ok_or(CUT_OFF)?;
+            (rate as u32, number(settings, 16)?, after(settings, 24)?)
+        } else {
+            let data = (0..order.field(file, 16, 2).unwrap_or(0) as usize).map(|i| 20 + 12 * i);
+            let data = data.map(|at| Ok((order.field(file, at, 2), number(file, at + 4)?)));
+            let data = data.collect::<Result<Vec<_>>>()?;
+            let data = data.iter().find(|(kind, _)| *kind == Some(0x4002)).ok_or(DAMAGED)?.1;
+            let start = data.saturating_add(8).saturating_add(number(settings, 52)?);
+            (number(settings, 4)? as u32, start, after(settings, 20)?)
+        };
         let length = number(settings, 12)?;
-        let start = number(settings, 16)?;
-        let block = number(settings, 24)?;
-        let last = (number(settings, 40)?, number(settings, 32)?);
+        let block = number(sizes, 0)?;
+        let last = (number(sizes, 16)?, number(sizes, 8)?);
         if sample_rate == 0 || count == 0 || block == 0 || block % 8 != 0 || last.1 > last.0 {
             return Err(DAMAGED);
         }
         let speakers = Speaker::usual(count);
         let plain = |bytes| {
-            let format = Format::new(Encoding::Signed, bytes, true);
+            let format = Format::new(Encoding::Signed, bytes, matches!(order, Order::Big));
             pcm::Decoder::new(format, sample_rate, &speakers).map(AnyDecoder::from)
         };
         let (decoder, unit) = match codec {
             0 => (plain(1)?, 1),
             1 => (plain(2)?, 2),
             2 => {
-                let list = head.get(number(head, 20)?..).ok_or(CUT_OFF)?;
+                let list = after(head, number(head, 20)?)?;
                 let factors = |i: usize| {
-                    let channel = head.get(number(list, 8 + 8 * i)?..).ok_or(CUT_OFF)?;
-                    let data = head.get(number(channel, 4)?..).and_then(|data| data.get(..32));
-                    let data = data.ok_or(CUT_OFF)?;
-                    let factor = |k: usize| i16::from_be_bytes([data[2 * k], data[2 * k + 1]]);
-                    Ok(std::array::from_fn(|k| [factor(2 * k), factor(2 * k + 1)]))
+                    // In the newer files, each place counts from the start of its table
+                    let data = if is_old {
+                        let channel = after(head, number(list, 8 + 8 * i)?)?;
+                        after(head, number(channel, 4)?)?
+                    } else {
+                        let channel = after(list, number(list, 8 + 8 * i)?)?;
+                        after(channel, number(channel, 4)?)?
+                    };
+                    let mut factors = [[0; 2]; 8];
+                    for (k, factor) in factors.as_flattened_mut().iter_mut().enumerate() {
+                        *factor = order.field(data, 2 * k, 2).ok_or(CUT_OFF)? as i16;
+                    }
+                    Ok(factors)
                 };
                 let factors = (0..count).map(factors).collect::<Result<_>>()?;
                 let format = adpcm::Format::gamecube(factors);

@@ -26,7 +26,7 @@ pub(super) fn read(file: &[u8]) -> Result<Sound<'_>> {
     if channels == 0 {
         return Err(NO_SOUND);
     }
-    Ok(Sound { sample_rate: 22050, channels, packets, decoder: AnyDecoder::Roq(Decoder) })
+    Ok(Sound::new(22050, channels, packets, AnyDecoder::Roq(Decoder)))
 }
 
 #[derive(Clone, Debug)]

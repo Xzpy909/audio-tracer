@@ -1,5 +1,6 @@
 //! SOL files of Sierra. Each code stands for the change to the last sample.
 
+use super::plain::{from_byte, wide};
 use super::{limit, number, split, Decoder as AnyDecoder, Sound, CUT_OFF};
 use crate::error::Result;
 
@@ -17,13 +18,9 @@ pub(super) fn read(file: &[u8]) -> Result<Sound<'_>> {
         channels: if flags & 16 == 16 && !is_old { 2 } else { 1 },
         last: [0; 2],
     };
-    Ok(Sound {
-        sample_rate,
-        channels: decoder.channels,
-        // The size is even for samples that have two bytes
-        packets: data.chunks(4096).collect(),
-        decoder: AnyDecoder::Sierra(decoder),
-    })
+    // The size is even for samples that have two bytes
+    let packets = data.chunks(4096).collect();
+    Ok(Sound::new(sample_rate, decoder.channels, packets, AnyDecoder::Sierra(decoder)))
 }
 
 #[derive(Clone, Debug)]
@@ -58,13 +55,9 @@ fn change(code: u8) -> i32 {
 impl Decoder {
     pub fn decode(&mut self, packet: &[u8]) -> Result<Vec<Vec<i32>>> {
         let channels = self.channels;
-        let bytes = |&byte: &u8| (i32::from(byte) - 128) * 256;
         Ok(match (self.is_packed, self.is_wide) {
-            (false, false) => split(packet.iter().map(bytes), channels),
-            (false, true) => {
-                let samples = packet.chunks_exact(2);
-                split(samples.map(|x| i16::from_le_bytes([x[0], x[1]]).into()), channels)
-            }
+            (false, false) => split(packet.iter().map(from_byte), channels),
+            (false, true) => split(wide(packet), channels),
             (true, true) => {
                 let samples = packet.iter().enumerate().map(|(i, &code)| {
                     let last = &mut self.last[i % channels];

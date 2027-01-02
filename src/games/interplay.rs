@@ -1,5 +1,6 @@
 //! Videos of Interplay. Each code stands for the change to the last sample.
 
+use super::plain::{self, wide};
 use super::{limit, number, split, Decoder as AnyDecoder, Sound, CUT_OFF, DAMAGED, NO_SOUND};
 use crate::error::{DecodeError, Result};
 
@@ -43,7 +44,7 @@ pub(super) fn read(file: &[u8], track: usize) -> Result<(usize, Sound<'_>)> {
     }
     let channels = 1 + usize::from(decoder.is_stereo);
     let decoder = AnyDecoder::Interplay(decoder);
-    Ok((tracks, Sound { sample_rate: sample_rate as u32, channels, packets, decoder }))
+    Ok((tracks, Sound::new(sample_rate as u32, channels, packets, decoder)))
 }
 
 #[derive(Clone, Debug)]
@@ -83,15 +84,13 @@ impl Decoder {
             let length = bytes / channels / if self.is_wide { 2 } else { 1 };
             return Ok(vec![vec![0; length]; channels]);
         }
-        let wide = |pair: &[u8]| i32::from(i16::from_le_bytes([pair[0], pair[1]]));
         if !self.is_packed {
-            if self.is_wide {
-                return Ok(split(packet.chunks_exact(2).map(wide), channels));
-            }
-            return Ok(split(packet.iter().map(|&byte| (i32::from(byte) - 128) * 256), channels));
+            let encoding =
+                if self.is_wide { plain::Encoding::Wide } else { plain::Encoding::Bytes };
+            return plain::Decoder::new(channels, encoding).decode(packet);
         }
         let (starts, codes) = packet.split_at_checked(2 * channels).ok_or(DAMAGED)?;
-        let starts: Vec<_> = starts.chunks_exact(2).map(wide).collect();
+        let starts: Vec<_> = wide(starts).collect();
         let mut last = starts.clone();
         let codes = codes.iter().enumerate().map(|(i, &code)| {
             let last = &mut last[i % channels];
