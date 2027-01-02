@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd, dts,
-    g722, g7231, g728, g729,
+    ac3, adpcm, adx, ahx, aiff, alac, als, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd,
+    dts, g722, g7231, g728, g729,
     games::{self, GameFile},
     gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten, smacker,
     smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
@@ -224,6 +224,14 @@ fn decode_wma(file: &[u8]) -> Results {
     file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_xma(file: &[u8]) -> Results {
+    wma::XmaFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_ahx(file: &[u8]) -> Results {
+    ahx::AhxFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 fn decode_als(file: &[u8]) -> Results {
     als::AlsFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
@@ -425,6 +433,9 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_wma, data!("random-5.1-pro.wma")),
     (decode_wma, data!("random-stereo-lossless.wma")),
     (decode_wma, data!("random-3.0-lossless.wma")),
+    (decode_xma, data!("random-stereo.xma")),
+    (decode_xma, data!("random-3.0.xma")),
+    (decode_xma, data!("tones-2.xwma")),
     (|file| render(ac3_objects(file), &ROOM), data!("objects-5.1.eac3")),
     (|file| render(ac3_objects(file), &ROOM), data!("objects-7.1.eac3")),
     (|file| render(truehd_objects(file), &ROOM), data!("objects.thd")),
@@ -437,6 +448,7 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_au, data!("tones-4-bit.au")),
     (decode_g722, data!("random-mono.g722")),
     (decode_dfpwm, data!("random.dfpwm")),
+    (decode_ahx, data!("sweep.ahx")),
     (decode_als, data!("random-stereo.als.mp4")),
     (decode_als, data!("random-chances.als.mp4")),
     (decode_als, data!("random-5.0.als.mp4")),
@@ -623,6 +635,11 @@ fn dts_with_a_back_center() {
 fn alac() {
     // This comparison is with the decoder of Apple.
     check(decode_alac(data!("random-stereo.alac")), data!("random-stereo.alac.f32"), 0.0);
+}
+
+#[test]
+fn ahx() {
+    check(decode_ahx(data!("sweep.ahx")), data!("sweep.ahx.f32"), 1e-5);
 }
 
 #[test]
@@ -1387,6 +1404,35 @@ fn wma_settings(code: u16, channels: u16, block: u16, own: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn xma() {
+    let expected = data!("random-stereo.xma.f32");
+    check(decode_xma(data!("random-stereo.xma")), expected, 1e-5);
+    // FFmpeg leaves out the end if there is more than one stream.
+    let mut frames = decode_xma(data!("random-3.0.xma"));
+    assert_eq!(frames.iter().flatten().map(Frame::len).sum::<usize>(), 7523);
+    frames.truncate(13);
+    check(frames, data!("random-3.0.xma.f32"), 1e-5);
+    // The same packets as in the WMA file
+    check(decode_xma(data!("tones-2.xwma")), data!("tones-2.wma.f32"), 1e-5);
+}
+
+/// Files for games leave out the last settings.
+#[test]
+fn xwma_without_all_settings() {
+    for (code, block) in [(0x161u16, 4096u16), (0x162, 4096)] {
+        let settings = &wma_settings(code, 2, block, &[]);
+        let mut file = b"RIFF\0\0\0\0XWMAfmt ".to_vec();
+        file.extend((settings.len() as u32).to_le_bytes());
+        file.extend(settings);
+        file.extend(b"data\0\0\0\0");
+        assert_eq!(
+            wma::XmaFile::new(&file).unwrap().speakers(),
+            [Speaker::FrontLeft, Speaker::FrontRight]
+        );
+    }
+}
+
+#[test]
 fn wma_that_is_not_supported() {
     let error = |settings: &[u8]| wma::Decoder::new(settings).err().unwrap();
     // WMA Voice
@@ -1795,6 +1841,7 @@ fn all_decoders_can_be_copied_shown_and_sent() {
     check::<vorbis::OggFile>();
     check::<wavpack::Decoder>();
     check::<wma::Decoder>();
+    check::<wma::XmaFile>();
 }
 
 /// How often to damage each file. It takes more with `AUDIO_TRACER_ROUNDS`.

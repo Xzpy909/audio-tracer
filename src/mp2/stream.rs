@@ -29,9 +29,15 @@ impl LayerDecoder {
 
     pub fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
         let header = Header::read(&mut BitReader::new(packet), self.layer)?;
-        let mut bits =
-            BitReader::new(packet.get(..header.size.unwrap_or(packet.len())).ok_or(CUT_OFF)?);
-        bits.skip(8 * HEADER_SIZE)?;
+        let packet = packet.get(..header.size.unwrap_or(packet.len())).ok_or(CUT_OFF)?;
+        self.decode_start(packet).map(|(frame, _)| frame)
+    }
+
+    /// Decodes the frame at the start of the data, which can be shorter than its bitrate says. Gives the
+    /// bytes that it uses.
+    pub fn decode_start(&mut self, data: &[u8]) -> Result<(Frame, usize)> {
+        let mut bits = BitReader::new(data);
+        let header = Header::read(&mut bits, self.layer)?;
         let channels = match self.layer {
             Layer::One => read_first_bands(&header, &mut bits)?,
             Layer::Two => read_bands(&header, &mut bits)?,
@@ -46,7 +52,8 @@ impl LayerDecoder {
             }
             output.push(samples);
         }
-        Ok(Frame::new(header.sample_rate, &Speaker::usual(header.channels), output))
+        let frame = Frame::new(header.sample_rate, &Speaker::usual(header.channels), output);
+        Ok((frame, bits.position().div_ceil(8)))
     }
 }
 

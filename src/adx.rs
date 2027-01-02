@@ -77,7 +77,9 @@ impl Decoder {
         }
         match field(4, 1)? {
             3 => {}
-            0x10 | 0x11 => return Err(DecodeError::Unsupported("AHX")),
+            0x10 | 0x11 => {
+                return Err(DecodeError::Unsupported("AHX, which is for the module ahx"))
+            }
             _ => return Err(DecodeError::Unsupported("this kind of ADX")),
         }
         if (field(5, 1)?, field(6, 1)?) != (SIZE as u64, 4) {

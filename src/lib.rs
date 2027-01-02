@@ -5,7 +5,7 @@
 //! - [`wav`], [`aiff`], [`au`] and [`pcm`] for these files, and samples without compression
 //! - [`adpcm`] for the ADPCM of Microsoft, of the IMA, of telephones (G.726) and of old computers and consoles
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
-//! - [`adx`] and [`hca`] for the formats of CRI, which are in many games
+//! - [`adx`], [`ahx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`als`] for MPEG-4 ALS, a lossless format
 //! - [`amr`] for AMR, the sound of calls on mobile phones, also with wider sound (AMR-WB)
@@ -38,7 +38,7 @@
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
 //! - [`voc`], [`vag`], [`svx`], [`smaf`], [`vox`] and [`brstm`] for files of old computers, consoles and phones
 //! - [`wavpack`] for WavPack
-//! - [`wma`] for Windows Media Audio: Standard, Professional and Lossless
+//! - [`wma`] for Windows Media Audio: Standard, Professional and Lossless, and XMA
 //!
 //! All decoders give a [`Frame`]: the samples of each channel as `f32` from -1 to 1, and the
 //! [`Speaker`]s they are for. The channels are always in the order of WAV files. Samples can be
@@ -61,6 +61,7 @@
 pub mod ac3;
 pub mod adpcm;
 pub mod adx;
+pub mod ahx;
 pub mod aiff;
 pub mod alac;
 pub mod als;

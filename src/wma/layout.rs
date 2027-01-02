@@ -21,6 +21,7 @@ pub(crate) struct Layout {
     /// Blocks of WMA Lossless can have all multiples of the smallest size. The ones of WMA
     /// Professional are halves of halves of the frame.
     is_lossless: bool,
+    is_xma: bool,
 }
 
 const NOT_POSSIBLE: DecodeError = DecodeError::Invalid("the blocks of WMA do not fill a frame");
@@ -47,7 +48,31 @@ impl Layout {
             return Err(DecodeError::Unsupported("these settings of WMA"));
         }
         let (has_sizes, has_compression) = (flags & 0x40 != 0, flags & 0x80 != 0);
-        Ok(Layout { has_sizes, has_compression, frame, halves, smallest, is_lossless })
+        Ok(Layout {
+            has_sizes,
+            has_compression,
+            frame,
+            halves,
+            smallest,
+            is_lossless,
+            is_xma: false,
+        })
+    }
+
+    /// The settings of XMA, which are always the same.
+    pub fn xma(format: &Format) -> Result<Self> {
+        if format.sample_rate > 384_000 {
+            return Err(DecodeError::Unsupported("these settings of WMA"));
+        }
+        Ok(Layout {
+            has_sizes: true,
+            has_compression: true,
+            frame: 512,
+            halves: 2,
+            smallest: 128,
+            is_lossless: false,
+            is_xma: true,
+        })
     }
 
     /// Reads the sizes of all blocks. Each channel can have others.
@@ -105,22 +130,24 @@ impl Layout {
     }
 
     /// Reads the last part before the blocks. The result is the range of samples that are part of
-    /// the sound. The first and the last frame have others too.
+    /// the sound. The first and the last frame have others too. The start can be in the
+    /// next frame, and the end of XMA after the last frame, in what comes out of the last block.
     pub fn read_range(&self, bits: &mut BitReader) -> Result<(usize, usize)> {
         if self.has_compression {
             bits.skip(8)?;
         }
-        let (mut early, mut late) = (0, 0);
+        // XMA counts from other places. With these, a sound is as long as the file says.
+        let (more_early, more_late) = if self.is_xma { (64, 192) } else { (0, 0) };
+        let (mut early, mut end) = (0, self.frame);
         if bits.flag()? {
             let size = self.frame.ilog2() + 1;
             if bits.flag()? {
-                early = bits.size(size)?;
+                early = bits.size(size)? + more_early;
             }
             if bits.flag()? {
-                late = bits.size(size)?;
+                end = (self.frame + more_late).saturating_sub(bits.size(size)?);
             }
         }
-        let end = self.frame.saturating_sub(late);
-        Ok((early.min(end), end))
+        Ok((early, end))
     }
 }

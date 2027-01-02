@@ -21,6 +21,8 @@ pub(crate) trait DecodeFrame {
 pub(crate) struct Frames {
     /// The start of a frame that is not complete.
     joined: Joined,
+    /// The start of a packet of XMA has other numbers.
+    is_xma: bool,
     /// The number that the next packet should have.
     sequence: Option<u32>,
     /// How many bits the size of a frame has.
@@ -38,11 +40,17 @@ impl Frames {
     pub fn new(block: usize, has_sizes: bool) -> Self {
         Frames {
             joined: Joined::default(),
+            is_xma: false,
             sequence: None,
             size_bits: block.ilog2() + 4,
             has_sizes,
             has_more: false,
         }
+    }
+
+    /// The same for XMA.
+    pub fn new_xma(block: usize) -> Self {
+        Frames { is_xma: true, ..Frames::new(block, true) }
     }
 
     pub fn reset(&mut self) {
@@ -68,11 +76,16 @@ impl Frames {
         let sequence = bits.bits(4)?;
         bits.skip(2)?;
         let carried = bits.size(self.size_bits)?;
-        if self.sequence.is_some_and(|expected| expected != sequence) {
-            self.joined.clear();
-            decoder.forget();
+        if self.is_xma {
+            // Instead of its number, a packet has the number of frames that start in it.
+            bits.skip(11)?;
+        } else {
+            if self.sequence.is_some_and(|expected| expected != sequence) {
+                self.joined.clear();
+                decoder.forget();
+            }
+            self.sequence = Some((sequence + 1) % 16);
         }
-        self.sequence = Some((sequence + 1) % 16);
         // More than there is means that the frame goes on in the next packet again.
         let goes_on = carried > bits.remaining();
         let carried = carried.min(bits.remaining());

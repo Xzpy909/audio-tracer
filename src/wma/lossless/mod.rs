@@ -112,7 +112,7 @@ impl DecodeFrame for Samples {
         }
         for sound in &mut sound {
             sound.truncate(end);
-            sound.drain(..start);
+            sound.drain(..start.min(end));
         }
         Ok(sound)
     }
