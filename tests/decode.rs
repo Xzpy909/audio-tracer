@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, ape, au, bink, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2, mp3,
-    musepack, ogg, sbc, shorten, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
+    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2,
+    mp3, musepack, ogg, sbc, shorten, smacker, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
     Frame, Speaker,
 };
 
@@ -212,6 +212,12 @@ fn decode_encrypted_hca(file: &[u8]) -> Results {
     file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_amr(file: &[u8]) -> Results {
+    let Ok(reader) = amr::AmrReader::new(file) else { return vec![] };
+    let mut decoder = amr::Decoder::new(reader.band());
+    reader.map(|packet| decoder.decode(packet?)).collect()
+}
+
 /// The files for the tests with damage.
 const FILES: &[(Decode, &[u8])] = &[
     (decode_ac3, data!("random-stereo.ac3")),
@@ -311,6 +317,8 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_bink, data!("random-mono-old.bik")),
     (decode_smacker, data!("random-stereo.smk")),
     (decode_smacker, data!("random-mono.smk")),
+    (decode_amr, data!("tones.amr")),
+    (decode_amr, data!("tones.awb")),
     (decode_shorten, data!("random-stereo.shn")),
     (decode_shorten, data!("random-mono.shn")),
 ];
@@ -417,6 +425,12 @@ fn bink() {
 fn smacker() {
     check(decode_smacker(data!("random-stereo.smk")), data!("random-stereo.smk.f32"), 0.0);
     check(decode_smacker(data!("random-mono.smk")), data!("random-mono.smk.f32"), 0.0);
+}
+
+#[test]
+fn amr() {
+    check(decode_amr(data!("tones.amr")), data!("tones.amr.f32"), 0.0);
+    check(decode_amr(data!("tones.awb")), data!("tones.awb.f32"), 0.0);
 }
 
 #[test]

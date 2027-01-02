@@ -7,6 +7,7 @@
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`adx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
+//! - [`amr`] for AMR, the sound of calls on mobile phones, also with wider sound (AMR-WB)
 //! - [`ape`] for Monkey's Audio
 //! - [`bink`] and [`smacker`] for the sound of these videos in games
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
@@ -49,6 +50,7 @@ pub mod adpcm;
 pub mod adx;
 pub mod aiff;
 pub mod alac;
+pub mod amr;
 pub mod ape;
 pub mod au;
 pub mod bink;
