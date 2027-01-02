@@ -49,6 +49,7 @@ These formats work:
 | RealAudio | In `.ra`, `.rm` and `.rmvb` files: Cook, also known as G2, with up to 5.1 channels, and AC-3. For other formats, it gives the packets |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
+| DV | The sound of these tapes and videos, with 25 and 50 megabits, 32 to 48 kHz and 12 or 16 bits, and with both sounds if there are two |
 | SMPTE 302M | The samples without compression in packets of television studios, with 2 to 8 channels and 16, 20 or 24 bits |
 | DVD-Audio | Its `.aob` files, with MLP or samples without compression, up to 5.1 channels and 192 kHz |
 | AC-3 | Up to 5.1 channels |
@@ -88,6 +89,7 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   places below.
 - MACE has the same upper 8 bits in each sample, in 4 real files and 36 random ones. FFmpeg and QuickTime do not give the
   lower ones. For 3:1, FFmpeg gives the same as QuickTime in another real file, and for 6:1 apart from a few last bits.
+- DV is identical, in two real files, in files from the encoder of FFmpeg, and in random frames with all sample rates.
 - DFPWM is identical, in 4 files. SMPTE 302M is identical in files from the encoder of FFmpeg with all numbers of channels
   and sizes of samples.
 - G.722 is identical, in 3 real files and a random one.
@@ -216,6 +218,7 @@ take about 1 millisecond, WMA Professional and XMA 2, or 3 with 5.1 channels, an
 - WavPack before version 4, and TTA with floating point samples.
 - ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
   more than one.
+- DVCPRO HD, and DV with 20 bits.
 - VAG files with more than one channel, and VOC files with parts that repeat, which are played once. The notes in
   SMAF files. BRSTM, BCSTM and BFSTM files have the place where the music starts again, but are played once too.
 - AMR-WB+, AMR files with more than one channel, and the packets for pauses in which AMR has the noise of
@@ -389,7 +392,7 @@ for packet in Ac3Reader::new(&file) {
 }
 ```
 
-AMR, DTS, LDAC, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `ldac::LdacReader`, `mp1::Mp1Reader`,
+AMR, DTS, DV, LDAC, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `dv::DvReader`, `ldac::LdacReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
@@ -500,6 +503,7 @@ The decoders are new code. How the formats work was learned from these places:
 - MACE: there is no public description. How it calculates, with a few fixed numbers, was known from the decoder of FFmpeg
   and then checked with its output. The code is new, and its source code was not opened for this. The two tables were
   worked out from the output of FFmpeg for made-up files
+- DV: public descriptions, compared with FFmpeg
 - DFPWM: its public description. SMPTE 302M: public descriptions. Both were compared with FFmpeg
 - G.722: ITU-T G.722, by way of the crate `oxideav-g722`
 - G.726: ITU-T G.726, compared with the crate `oxideav-adpcm`

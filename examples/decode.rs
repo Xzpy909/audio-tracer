@@ -7,7 +7,7 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, ahx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729,
+    ac3, adx, ahx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, dv, g722, g729,
     games, gsm, hca, hcom, ilbc, lc3, ldac, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker,
     smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
@@ -182,6 +182,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut decoder = sbc::Decoder::new();
             for packet in sbc::SbcReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
+            }
+        }
+        [0x1f, 7, 0, _, ..] => {
+            for decoder in [dv::Decoder::new(), dv::Decoder::for_second_sound()] {
+                let has_sound = |frame: &[u8]| decoder.decode(frame).is_ok();
+                if dv::DvReader::new(&file).flatten().next().is_some_and(has_sound) {
+                    for packet in dv::DvReader::new(&file) {
+                        output.add(packet.and_then(|packet| decoder.decode(packet)));
+                    }
+                }
             }
         }
         [0xaa, 0..=0x77, ..] => {

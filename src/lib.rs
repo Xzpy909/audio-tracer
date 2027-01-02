@@ -17,6 +17,7 @@
 //! - [`dfpwm`] for DFPWM, which has one bit for each sample
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
+//! - [`dv`] for the sound of DV tapes and videos
 //! - [`g722`] and [`gsm`] for these formats of telephones
 //! - [`g7231`], [`g728`] and [`g729`] for these formats of calls
 //! - [`games`] for the sound in many kinds of files of games
@@ -79,6 +80,7 @@ pub mod cook;
 pub mod dfpwm;
 pub mod dsd;
 pub mod dts;
+pub mod dv;
 pub mod g722;
 pub mod g7231;
 pub mod g728;
