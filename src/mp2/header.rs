@@ -17,11 +17,14 @@ pub(super) struct Header {
     /// Whether it is MPEG-2, which has the low sample rates.
     pub is_low_rate: bool,
     pub has_check: bool,
-    /// For all channels, in thousands of bits per second.
+    /// For all channels, in thousands of bits per second. It is 0 if the stream does not say it, which is
+    /// known as the free format.
     pub bitrate: usize,
     pub sample_rate: u32,
-    /// In bytes.
-    pub size: usize,
+    /// In bytes, if there is a bitrate.
+    pub size: Option<usize>,
+    /// The bytes that are added to some frames.
+    pub padding: usize,
     pub channels: usize,
     /// The first band whose samples are the same in both channels, apart from their loudness.
     pub joint_start: usize,
@@ -62,10 +65,8 @@ impl Header {
         let bitrate = *bitrates.get(index).ok_or(NO_FRAME)?;
         let sample_rate = *[44100, 48000, 32000].get(bits.size(2)?).ok_or(NO_FRAME)?;
         let sample_rate = if is_low_rate { sample_rate / 2 } else { sample_rate };
-        if bitrate == 0 {
-            return Err(DecodeError::Unsupported("MPEG audio without a fixed bitrate"));
-        }
-        let padding = bits.size(1)?;
+        let unit = if layer == Layer::One { 4 } else { 1 };
+        let padding = unit * bits.size(1)?;
         bits.skip(1)?;
         let mode = bits.bits(2)?;
         let joint_start = 4 * (bits.size(2)? + 1);
@@ -73,7 +74,7 @@ impl Header {
         bits.skip(4)?;
         let rate = sample_rate as usize;
         let size = match layer {
-            Layer::One => 4 * (12_000 * bitrate / rate + padding),
+            Layer::One => 4 * (12_000 * bitrate / rate) + padding,
             Layer::Two => 144_000 * bitrate / rate + padding,
         };
         Ok(Header {
@@ -81,7 +82,8 @@ impl Header {
             has_check,
             bitrate,
             sample_rate,
-            size,
+            size: (bitrate > 0).then_some(size),
+            padding,
             channels: if mode == 3 { 1 } else { 2 },
             joint_start: if mode == 1 { joint_start } else { 32 },
         })
@@ -89,7 +91,7 @@ impl Header {
 
     /// Whether another frame can be from the same stream.
     pub fn is_like(&self, other: &Header) -> bool {
-        (self.is_low_rate, self.sample_rate, self.channels)
-            == (other.is_low_rate, other.sample_rate, other.channels)
+        (self.is_low_rate, self.sample_rate, self.channels, self.bitrate == 0)
+            == (other.is_low_rate, other.sample_rate, other.channels, other.bitrate == 0)
     }
 }

@@ -54,8 +54,8 @@ These formats work:
 | TTA | Up to 24 bits and any number of channels, also with a password |
 | Shorten | Files of version 1 to 3 (`.shn`) with 8 or 16 bits and any number of channels |
 | DSD | DSF and DFF files, also compressed as DST. The bits can be read as they are, or as normal samples |
-| MP1 | With one or two channels, also with the low sample rates of MPEG-2 |
-| MP2 | With one or two channels, also with the low sample rates of MPEG-2 |
+| MP1 | With one or two channels, also with the low sample rates of MPEG-2 and with "free" bitrates |
+| MP2 | With one or two channels, also with the low sample rates of MPEG-2 and with "free" bitrates |
 | MP3 | With one or two channels, from 8 to 48 kHz (MPEG-1, MPEG-2 and MPEG-2.5), with constant, variable or "free" bitrates. Files play without gaps, and from any sample on |
 | Musepack | Files of version 7 and 8 (`.mpc`) |
 | WMA Standard | Version 1 and 2, with one or two channels, in `.wma` and `.wmv` files or packets from other containers |
@@ -195,7 +195,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - Bink in `.binka` files. Those of newer games have a second kind of Bink sound, which has no public
   description.
 - RealAudio with the other formats: 14.4, 28.8, Sipr, ATRAC3 and the one without a loss. AAC is in aac-tracer.
-- MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
+- MP2 with more than two channels, which plays as its normal two channels.
 - The checksums and tags of MP3 files are not read.
 - LPCM of DVD-Audio with different sample rates for the front and the other channels.
 - In LPCM of DVDs: the loudness that a disc can suggest for each packet, muting, and the correction for
@@ -285,6 +285,8 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
 - ATRAC9: FFmpeg gives the same sound upside down, which can not be heard. It also keeps the samples at the
   start that do not belong to the sound, and loses some packets of files.
 - Bink: each packet says how long its sound is, and FFmpeg does not cut it. This only matters at the end.
+- MP2 with a "free" bitrate: FFmpeg does not play such files. mpg123 reads them in another way if they have 32 or
+  44.1 kHz, where the standard has more bands.
 - MP3 with intensity stereo, which is rare: with the low sample rates of MPEG-2, FFmpeg and mpg123 give
   other sound, and also differ from each other. The standard does not say what the highest band does if
   the one below it has two channels. This decoder does what the test files of minimp3 expect.

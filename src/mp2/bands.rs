@@ -31,7 +31,8 @@ const LOW_RATE_2: Steps = &[0, 3, 5, 9];
 
 /// The steps for each group of bands, with the band after its last one.
 fn steps(header: &Header) -> &'static [(usize, Steps)] {
-    let bitrate = header.bitrate / header.channels;
+    // Without a bitrate, it is as with the highest ones
+    let bitrate = if header.bitrate == 0 { 192 } else { header.bitrate / header.channels };
     match header.sample_rate {
         _ if header.is_low_rate => &[(4, LOW_RATE_4), (11, LOW_3), (30, LOW_RATE_2)],
         32000 if bitrate < 56 => &[(2, LOW_4), (12, LOW_3)],
