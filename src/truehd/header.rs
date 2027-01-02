@@ -202,7 +202,7 @@ fn new_speakers(mask: u32, has_top_sides: bool) -> Vec<Speaker> {
 }
 
 /// The speakers for a number in DVD-Audio.
-fn old_speakers(number: usize) -> Vec<Speaker> {
+pub(crate) fn old_speakers(number: usize) -> Vec<Speaker> {
     use Speaker::*;
     const FRONT: [Speaker; 2] = [FrontLeft, FrontRight];
     let more: &[Speaker] = match number {

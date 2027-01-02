@@ -19,7 +19,8 @@
 //! - [`g7231`], [`g728`] and [`g729`] for these formats of calls
 //! - [`ilbc`] for iLBC, a format for calls over the internet
 //! - [`lc3`] for LC3, the sound of Bluetooth LE Audio, and LC3plus
-//! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs
+//! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs, and [`aob`] for the files of
+//!   DVD-Audio
 //! - [`mp1`] for MP1, also known as MPEG audio layer I
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
 //! - [`mp3`] for MP3, also known as MPEG audio layer III
@@ -58,6 +59,7 @@ pub mod adx;
 pub mod aiff;
 pub mod alac;
 pub mod amr;
+pub mod aob;
 pub mod ape;
 pub mod atrac9;
 pub mod au;

@@ -27,6 +27,7 @@ use crate::frame::{from_whole, Frame, Speaker};
 use crate::objects::metadata::{read_parts, Metadata, PLACES};
 use crate::objects::scene::Scene;
 use channels::{read_part, Part, Rows, CHANNELS};
+pub(crate) use header::old_speakers;
 use header::{is_format, Format, Header, CUT_OFF, DAMAGED, NO_START};
 
 /// Decodes the packets of a stream, one after the other.

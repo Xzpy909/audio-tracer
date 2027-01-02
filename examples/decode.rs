@@ -7,8 +7,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, ape, au, bink, brstm, caf, dsd, dts, g722, g729, gsm, hca, ilbc, lc3, mp1,
-    mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd, tta, vag, voc,
+    ac3, adx, aiff, amr, aob, ape, au, bink, brstm, caf, dsd, dts, g722, g729, gsm, hca, ilbc, lc3,
+    mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd, tta, vag, voc,
     vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
@@ -133,6 +133,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         b"Creative" => voc::VocFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
+        [0, 0, 1, 0xba, ..] => {
+            aob::AobFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
         [b'V', b'A', b'G', b'p', ..] => {
             vag::VagFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
