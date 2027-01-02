@@ -464,6 +464,9 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_aiff, data!("random-sdx2.aifc")),
     (decode_aob, data!("random-5.1.aob")),
     (decode_mp2, data!("noise-free-format.mp2")),
+    (decode_dts, data!("wide.dts")),
+    (decode_dts, data!("wide-7.1.dts")),
+    (decode_dts, data!("detail-7.1.dts")),
     (decode_vag, data!("random.vag")),
     (decode_brstm, data!("random-stereo.brstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
@@ -507,6 +510,24 @@ fn dts() {
     check(decode_dts(data!("random-surround.dts")), data!("random-surround.dts.f32"), 1e-4);
     // The filter of FFmpeg is a bit different from the one in the standard.
     check(decode_dts(data!("random-exact.dts")), data!("random-exact.dts.f32"), 5e-4);
+}
+
+#[test]
+fn dts_hd_with_a_loss() {
+    // These are the starts of real files. The reference is the third frame from the decoder dcadec,
+    // as there is silence before
+    let third = |file| decode_dts(file).split_off(2);
+    check(third(data!("wide.dts")), data!("wide.dts.f32"), 1e-5);
+    // It rounds the numbers for mixing
+    check(third(data!("wide-7.1.dts")), data!("wide-7.1.dts.f32"), 1e-4);
+    check(third(data!("detail-7.1.dts")), data!("detail-7.1.dts.f32"), 1e-4);
+
+    // Without the extensions, and after a change back, there is the normal sound
+    let packet = data!("wide-7.1.dts");
+    let mut decoder = dts::Decoder::new();
+    assert_eq!(decoder.decode(&packet[..5120]).unwrap().sample_rate(), 96000);
+    let frame = decoder.decode(&packet[..2012]).unwrap();
+    assert_eq!((frame.sample_rate(), frame.speakers().len()), (48000, 6));
 }
 
 #[test]

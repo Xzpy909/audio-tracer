@@ -3,41 +3,67 @@
 use super::codebooks::*;
 use super::filter::BANDS;
 use super::header::Header;
+use super::more::count_joint;
 use super::number::Number;
 use super::tables::*;
 use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 
-const DAMAGED: DecodeError = DecodeError::Invalid("a DTS frame is damaged");
+pub(super) const DAMAGED: DecodeError = DecodeError::Invalid("a DTS frame is damaged");
 
 /// Factors for the last four samples of a band, to predict the next one: 4096 groups of four
 /// numbers with 16 bits, in steps of 1/8192.
 static PREDICTORS: &[u8; 32768] = include_bytes!("predictors.bin");
 
 /// The samples of high bands: 1024 groups of 32 numbers with 8 bits, in steps of 1/16.
-static HIGH_BANDS: &[u8; 32768] = include_bytes!("high_bands.bin");
+pub(super) static HIGH_BANDS: &[u8; 32768] = include_bytes!("high_bands.bin");
 
 /// The samples of all bands of a channel. The first index is the band.
 pub(super) type Bands<N> = Vec<Vec<N>>;
 
-/// The last four samples of each band, with the newest one first.
-pub(super) type Last<N> = [[N; 4]; BANDS];
+/// The last four samples of each band, with the newest one first, and where the random numbers are.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Last<N, const COUNT: usize = BANDS>(pub [[N; 4]; COUNT], pub u32);
+
+impl<N: Number, const COUNT: usize> Default for Last<N, COUNT> {
+    fn default() -> Self {
+        Last([[N::default(); 4]; COUNT], 1)
+    }
+}
+
+impl<N: Number, const COUNT: usize> Last<N, COUNT> {
+    /// Keeps the last samples of a part of a frame.
+    pub fn update(&mut self, bands: &Bands<N>, start: usize, end: usize) {
+        for (last, samples) in self.0.iter_mut().zip(bands) {
+            for (last, &sample) in last.iter_mut().zip(samples[start..end].iter().rev()) {
+                *last = sample;
+            }
+        }
+    }
+}
+
+/// The next random number, for bands of which only the loudness is stored.
+pub(super) fn noise(state: &mut u32) -> i8 {
+    *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    // The loudness is a bit lower than that of stored samples
+    (*state >> 24) as i8 / 8
+}
 
 /// The settings of a channel for the whole frame.
 #[derive(Clone, Default)]
-struct Channel {
+pub(super) struct Channel {
     /// How many bands there are.
-    bands: usize,
+    pub bands: usize,
     /// The first one of the high bands, which are stored in another way.
-    high: usize,
+    pub high: usize,
     /// The number of the channel that has the other bands, from 1 on.
-    joint: usize,
-    change_book: usize,
-    scale_book: usize,
-    level_book: usize,
+    pub joint: usize,
+    pub change_book: usize,
+    pub scale_book: usize,
+    pub level_book: usize,
     /// For each level from 1 to 10: the number of the code book, and a factor in steps of 1/4194304.
-    books: [usize; 10],
-    factors: [u32; 10],
+    pub books: [usize; 10],
+    pub factors: [u32; 10],
 }
 
 /// The settings of a band for a part of the frame.
@@ -55,22 +81,68 @@ struct Band {
 #[derive(Clone, Debug)]
 pub(super) struct Main<N> {
     /// For each part of the frame: how many groups there are, and where the last one ends.
-    parts: Vec<(usize, usize)>,
+    pub parts: Vec<(usize, usize)>,
     /// How many bands each channel has.
-    counts: Vec<usize>,
+    pub counts: Vec<usize>,
+    /// For each part of the frame: the groups from which on each band has another scale, or 0.
+    pub changes: Vec<Vec<[usize; BANDS]>>,
+    /// Which channels have scales with small steps.
+    pub has_fine_scales: Vec<bool>,
+    pub has_more_words: bool,
     pub bands: Vec<Bands<N>>,
     /// The samples for low frequencies.
     pub low: Vec<N>,
 }
 
+impl<N> Main<N> {
+    /// Adds the channels of an extension.
+    pub fn extend(&mut self, other: Main<N>) {
+        self.bands.extend(other.bands);
+        self.counts.extend(other.counts);
+        self.has_fine_scales.extend(other.has_fine_scales);
+        for (changes, other) in self.changes.iter_mut().zip(other.changes) {
+            changes.extend(other);
+        }
+    }
+}
+
+/// Which channels to read.
+#[derive(Clone, Copy)]
+pub(super) enum Kind<'a, N> {
+    Main,
+    /// The back center, which needs the main ones.
+    BackCenter(&'a Main<N>),
+    /// Channels of DTS-HD, and the bit where their settings end.
+    More(&'a Main<N>, usize),
+}
+
+impl<'a, N> Kind<'a, N> {
+    fn main(self) -> Option<&'a Main<N>> {
+        match self {
+            Kind::Main => None,
+            Kind::BackCenter(main) | Kind::More(main, _) => Some(main),
+        }
+    }
+
+    /// The channels that some bands can come from, if they are not the same ones.
+    fn others(self) -> Option<&'a Main<N>> {
+        if let Kind::BackCenter(main) = self {
+            Some(main)
+        } else {
+            None
+        }
+    }
+}
+
 /// Reads the bands of all channels, and the samples for low frequencies. `last` has a value for
-/// each channel. The channels of an extension also need the main ones.
+/// each channel.
 pub(super) fn read_bands<N: Number>(
     header: &Header,
     bits: &mut BitReader,
-    main: Option<&Main<N>>,
+    kind: Kind<N>,
     last: &mut [Last<N>],
 ) -> Result<Main<N>> {
+    let (main, others) = (kind.main(), kind.others());
     let count = last.len();
     let mut parts = main.map_or(Vec::new(), |main| main.parts.clone());
     if main.is_none() {
@@ -79,13 +151,18 @@ pub(super) fn read_bands<N: Number>(
             return Err(DecodeError::Invalid("a DTS frame has a wrong number of channels"));
         }
     }
-    let channels =
-        read_channels(bits, count, header.has_checks, main.map(|main| main.counts.len()))?;
+    let mut channels =
+        read_channels(bits, count, header.has_checks, others.map(|main| main.counts.len()))?;
+    if let Kind::More(_, end) = kind {
+        count_joint(&mut channels)?;
+        bits.skip(end.checked_sub(bits.position()).ok_or(DAMAGED)?)?;
+    }
     if !header.uses_last {
-        last.fill([[N::default(); 4]; BANDS]);
+        last.fill(Last::default());
     }
     let mut output = vec![vec![vec![N::default(); header.band_samples]; BANDS]; count];
     let mut low = Vec::new();
+    let mut changes = Vec::new();
     let mut start = 0;
     for part in &mut parts {
         if main.is_none() {
@@ -102,7 +179,9 @@ pub(super) fn read_bands<N: Number>(
         if end > header.band_samples {
             return Err(DAMAGED);
         }
-        let (bands, joint_scales) = read_settings(header, bits, &channels, groups, main)?;
+        let (bands, joint_scales) = read_settings(header, bits, &channels, groups, kind)?;
+        let change = |bands: &[Band; BANDS]| std::array::from_fn(|i| bands[i].change);
+        changes.push(bands.iter().map(change).collect());
 
         for (channel, (bands, output)) in channels.iter().zip(bands.iter().zip(&mut output)) {
             for band in channel.high..channel.bands {
@@ -144,7 +223,7 @@ pub(super) fn read_bands<N: Number>(
         }
 
         for (last, (bands, output)) in last.iter().zip(bands.iter().zip(&mut output)) {
-            for ((band, last), samples) in bands.iter().zip(last).zip(output) {
+            for ((band, last), samples) in bands.iter().zip(&last.0).zip(output) {
                 if let Some(predictor) = band.predictor {
                     predict(&mut samples[start..end], last, predictor);
                 }
@@ -153,27 +232,31 @@ pub(super) fn read_bands<N: Number>(
         for (i, (channel, scales)) in channels.iter().zip(joint_scales).enumerate() {
             for (band, scale) in (channel.bands..).zip(scales) {
                 for sample in start..end {
-                    let others = main.map_or(&output, |main| &main.bands);
+                    let others = others.map_or(&output, |main| &main.bands);
                     let other = others[channel.joint - 1][band][sample];
                     output[i][band][sample] = other.joined(scale);
                 }
             }
         }
         for (last, output) in last.iter_mut().zip(&output) {
-            for (last, samples) in last.iter_mut().zip(output) {
-                for (last, &sample) in last.iter_mut().zip(samples[start..end].iter().rev()) {
-                    *last = sample;
-                }
-            }
+            last.update(output, start, end);
         }
         start = end;
     }
     let counts = channels.iter().map(|channel| channel.bands).collect();
-    Ok(Main { parts, counts, bands: output, low })
+    Ok(Main {
+        parts,
+        counts,
+        changes,
+        has_fine_scales: channels.iter().map(|channel| channel.scale_book == 6).collect(),
+        has_more_words: header.has_more_words,
+        bands: output,
+        low,
+    })
 }
 
 /// Adds what is expected from the samples before.
-fn predict<N: Number>(samples: &mut [N], last: &[N; 4], predictor: usize) {
+pub(super) fn predict<N: Number>(samples: &mut [N], last: &[N; 4], predictor: usize) {
     let factors: [i16; 4] = std::array::from_fn(|i| {
         let at = 8 * predictor + 2 * i;
         i16::from_le_bytes([PREDICTORS[at], PREDICTORS[at + 1]])
@@ -245,12 +328,12 @@ fn read_channels(
 /// Reads the settings of all bands for a part of the frame. The second value is how loud the bands
 /// are that come from another channel.
 #[allow(clippy::type_complexity)]
-fn read_settings<N>(
+fn read_settings<N: Number>(
     header: &Header,
     bits: &mut BitReader,
     channels: &[Channel],
     groups: usize,
-    main: Option<&Main<N>>,
+    kind: Kind<N>,
 ) -> Result<(Vec<[Band; BANDS]>, Vec<Vec<i32>>)> {
     let mut bands = vec![[Band::default(); BANDS]; channels.len()];
     let mut is_predicted = vec![[false; BANDS]; channels.len()];
@@ -313,7 +396,8 @@ fn read_settings<N>(
     for ((channel, scales), book) in channels.iter().zip(&mut joint_scales).zip(books) {
         if channel.joint > 0 {
             let other = channel.joint - 1;
-            let end = main
+            let end = kind
+                .others()
                 .map_or(channels[other.min(channels.len() - 1)].bands, |main| main.counts[other]);
             for _ in channel.bands..end {
                 let index = usize::try_from(read_scale(bits, book, 0)? + 64).ok();
@@ -321,7 +405,7 @@ fn read_settings<N>(
             }
         }
     }
-    if header.has_compression && main.is_none() {
+    if header.has_compression && kind.main().is_none() {
         bits.skip(8)?;
     }
     if header.has_checks {
@@ -331,7 +415,7 @@ fn read_settings<N>(
 }
 
 /// Reads the number of a scale. The code books have the difference to the last one.
-fn read_scale(bits: &mut BitReader, book: usize, last: i32) -> Result<i32> {
+pub(super) fn read_scale(bits: &mut BitReader, book: usize, last: i32) -> Result<i32> {
     Ok(match book {
         5 => bits.bits(6)? as i32,
         6 => bits.bits(7)? as i32,
@@ -340,7 +424,7 @@ fn read_scale(bits: &mut BitReader, book: usize, last: i32) -> Result<i32> {
 }
 
 /// Reads up to eight samples of a band, without their scale. Gives a factor for the scale.
-fn read_samples(
+pub(super) fn read_samples(
     bits: &mut BitReader,
     channel: &Channel,
     level: usize,
@@ -366,11 +450,17 @@ fn read_samples(
         }
         return Ok(channel.factors[level - 1]);
     }
+    read_block(bits, level, samples)?;
+    Ok(1 << 22)
+}
+
+/// Reads up to eight samples that have no code book. The level is not 0.
+pub(super) fn read_block(bits: &mut BitReader, level: usize, samples: &mut [i32]) -> Result<()> {
     if level > 7 {
         for sample in samples {
             *sample = bits.signed(level as u32 - 3)?;
         }
-        return Ok(1 << 22);
+        return Ok(());
     }
     // Four samples are one number.
     let size = [7, 10, 12, 13, 15, 17, 19][level - 1];
@@ -387,12 +477,12 @@ fn read_samples(
             return Err(DAMAGED);
         }
     }
-    Ok(1 << 22)
+    Ok(())
 }
 
 /// Reads a value with a code book. The books have every possible code.
 #[inline]
-fn read_code(bits: &mut BitReader, book: &[Code]) -> Result<i32> {
+pub(super) fn read_code(bits: &mut BitReader, book: &[Code]) -> Result<i32> {
     let next = (bits.ahead() >> 48) as u16;
     let (_, size, value) = book[book.partition_point(|code| code.0 <= next) - 1];
     bits.skip(usize::from(size))?;

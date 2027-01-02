@@ -5,8 +5,10 @@ mod mix;
 mod samples;
 mod sets;
 
+pub(super) use self::mix::loudness;
 use self::mix::{multiply, Mix};
 use self::samples::Codes;
+pub(super) use self::sets::find_speakers;
 use self::sets::{Header, Set, DAMAGED};
 use super::extension::Lossless;
 use super::number::{limit, shift_round};
