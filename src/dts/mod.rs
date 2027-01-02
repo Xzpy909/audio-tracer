@@ -5,8 +5,8 @@
 //! needs no settings.
 //!
 //! DTS-HD mostly has a normal DTS frame in each packet and more data after it. If that data is
-//! lossless (DTS-HD Master Audio), this decodes it. For other kinds, it decodes the normal frame
-//! with up to 6.1 channels.
+//! lossless (DTS-HD Master Audio), this decodes it. Other data can have more channels, twice the sample
+//! rate, or more detail, and is decoded too. Only DTS Express is not supported.
 //!
 //! DTS:X is DTS-HD with more in the lossless part: mostly four height channels. The decoder gives
 //! them if [`Decoder::set_heights`] is on.
@@ -30,15 +30,19 @@ mod extension;
 mod filter;
 mod header;
 mod lossless;
+mod more;
 mod number;
 mod tables;
 
-use self::core::{read_bands, Last};
+use self::core::{read_bands, Kind, Last};
 use self::exact::ExactFilter;
-use self::extension::{extension_size, find_lossless};
-use self::filter::{Filter, FloatFilter, LowHistory};
+use self::extension::{extension_size, find_sound};
+use self::filter::{Filter, FloatFilter, LowHistory, BANDS};
 use self::header::{Header, Packing, EXTENSION_SYNC, SHORTEST};
 use self::lossless::Buffer;
+use self::more::{
+    add_detail, find_inside, read_channels_start, read_wide, MoreChannels, Parts, WIDE_BANDS,
+};
 use self::number::Number;
 use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
@@ -108,7 +112,9 @@ impl Decoder {
             return Err(NO_FRAME);
         }
 
-        let lossless = find_lossless(rest);
+        let sound = find_sound(rest);
+        let parts = sound.as_ref().map_or(Parts::default(), |sound| sound.parts);
+        let lossless = sound.map(|sound| sound.lossless);
         if frame.is_none() {
             let lossless =
                 lossless?.ok_or(DecodeError::Unsupported("DTS-HD without a normal frame"))?;
@@ -126,9 +132,11 @@ impl Decoder {
         let lossless = lossless.ok().flatten();
         let is_exact = lossless.is_some() || self.exact.is_some();
         if !is_exact || header.low_frequency == Some(128) {
-            let (speakers, mut samples) = self.normal.decode(&header, data, start)?;
+            let (speakers, mut samples) = self.normal.decode(&header, data, start, Some(&parts))?;
             remove_center(&header, &speakers, &mut samples);
-            return Ok(Frame::new(header.sample_rate, &speakers, samples));
+            let is_wide = self.normal.is_wide;
+            let sample_rate = header.sample_rate * if is_wide { 2 } else { 1 };
+            return Ok(Frame::new(sample_rate, &speakers, samples));
         }
         let exact = self.exact.get_or_insert_with(|| Core::new(ExactFilter::new()));
         let lossless = lossless
@@ -144,7 +152,7 @@ impl Decoder {
                 exact.filter.is_wide = is_wide;
             }
         }
-        let (speakers, samples) = exact.decode(&header, data, start)?;
+        let (speakers, samples) = exact.decode(&header, data, start, None)?;
         let mut core = lossless::Output {
             sample_rate: header.sample_rate * if exact.filter.is_wide { 2 } else { 1 },
             speakers,
@@ -170,48 +178,105 @@ impl From<lossless::Output> for Frame {
 #[derive(Clone, Debug)]
 struct Core<F: Filter> {
     filter: F,
+    /// Whether the last frame had twice the sample rate.
+    is_wide: bool,
     channels: Vec<(Last<F::Sample>, F::History)>,
+    /// The same as in the channels for what each one has in addition at that rate.
+    wide: Vec<Last<F::Sample, WIDE_BANDS>>,
     low: LowHistory<F::Sample>,
 }
 
 impl<F: Filter> Core<F> {
     fn new(filter: F) -> Self {
-        Core { filter, channels: Vec::new(), low: LowHistory::default() }
+        Core {
+            filter,
+            is_wide: false,
+            channels: Vec::new(),
+            wide: Vec::new(),
+            low: LowHistory::default(),
+        }
     }
 
     fn reset(&mut self) {
         self.channels.clear();
+        self.wide.clear();
         self.low = LowHistory::default();
     }
 
-    /// Decodes a frame. Its header has as many bits as `start` says.
+    /// Decodes a frame. Its header has as many bits as `start` says. If there are no parts, not even
+    /// empty ones, what DTS-HD has in the frame is left out too.
     #[allow(clippy::type_complexity)]
     fn decode(
         &mut self,
         header: &Header,
         data: &[u8],
         start: usize,
+        parts: Option<&Parts>,
     ) -> Result<(Vec<Speaker>, Vec<Vec<F::Sample>>)> {
         let mut speakers = header.speakers()?.to_vec();
         // The back center is an extension that ends at the end of the frame.
         let has_center = header.has_back_center && speakers.contains(&Speaker::SideLeft);
         let extension = if has_center { find_back_center(data) } else { None };
         let count = speakers.len();
-        let all = count + usize::from(extension.is_some());
+        // Without them, there are still the other channels.
+        let inside = || find_inside(data, false).filter(|_| header.has_more_channels);
+        let more = parts.and_then(|parts| parts.channels.or_else(inside));
+        let more = more.and_then(|data| read_channels_start(data).ok());
+        let more = more.filter(|(more, ..)| {
+            extension.is_none() && more.speakers.iter().all(|speaker| !speakers.contains(speaker))
+        });
+        let new = more.as_ref().map_or(0, |(more, ..)| more.speakers.len());
+        let all = count + usize::from(extension.is_some()) + new;
         self.channels.resize_with(all, Default::default);
 
         let mut bits = BitReader::new(data);
         bits.skip(start)?;
         let mut last: Vec<_> = self.channels.iter().map(|channel| channel.0).collect();
-        let mut main = read_bands(header, &mut bits, None, &mut last[..count])?;
+        let mut main = read_bands(header, &mut bits, Kind::Main, &mut last[..count])?;
         if let Some(mut bits) = extension {
             // Without it, there are still the other channels.
-            match read_bands(header, &mut bits, Some(&main), &mut last[count..]) {
+            match read_bands(header, &mut bits, Kind::BackCenter(&main), &mut last[count..]) {
                 Ok(center) => {
-                    main.bands.extend(center.bands);
+                    main.extend(center);
                     speakers.push(Speaker::BackCenter);
                 }
                 Err(_) => self.channels.truncate(count),
+            }
+        }
+        let mut mix = None;
+        if let Some((more, mut bits, end)) = more {
+            let kind = Kind::More(&main, end);
+            match read_bands(header, &mut bits, kind, &mut last[count..]) {
+                Ok(channels) => {
+                    main.extend(channels);
+                    speakers.extend(&more.speakers);
+                    mix = Some(more);
+                }
+                Err(_) => self.channels.truncate(count),
+            }
+        }
+        let mut wide = None;
+        if let Some(parts) = parts {
+            if let Some(data) = parts.detail {
+                // What is there up to the damage is still better than nothing
+                let _ = add_detail(data, &mut main);
+            }
+            let inside = find_inside(data, true).filter(|_| header.is_wide);
+            if let Some(part) = inside.or(parts.wide) {
+                let is_inside = inside.is_some();
+                self.wide
+                    .resize_with(if is_inside { count } else { speakers.len() }, Last::default);
+                wide = read_wide(header, part, is_inside, &main, &mut self.wide).ok();
+            }
+            // If this is damaged, the sample rate stays the same. Only the high sounds are missing
+            let is_wide = header.is_wide || parts.wide.is_some();
+            if is_wide != self.is_wide {
+                self.is_wide = is_wide;
+                self.filter.set_wide(is_wide);
+                self.channels.iter_mut().for_each(|channel| channel.1 = F::History::default());
+            }
+            if wide.is_none() {
+                self.wide.clear();
             }
         }
         let mut bands = main.bands;
@@ -232,11 +297,17 @@ impl<F: Filter> Core<F> {
 
         let size = self.filter.size() * header.band_samples;
         let mut output = Vec::with_capacity(speakers.len() + 1);
-        for ((_, history), bands) in self.channels.iter_mut().zip(&bands) {
+        for (channel, ((_, history), bands)) in self.channels.iter_mut().zip(&bands).enumerate() {
+            let wide = wide.as_ref().and_then(|wide| wide.get(channel));
             let mut samples = Vec::with_capacity(size);
             for i in 0..header.band_samples {
-                let bands = std::array::from_fn(|band| bands[band][i]);
-                self.filter.join_bands(history, header.is_exact, &bands, &mut samples);
+                let mut all = [F::Sample::default(); WIDE_BANDS];
+                all.iter_mut().zip(bands).for_each(|(to, band)| *to = band[i]);
+                if let Some(wide) = wide {
+                    all.iter_mut().zip(wide).for_each(|(to, band)| *to = to.plus(band[i]));
+                }
+                let used = if self.is_wide { WIDE_BANDS } else { BANDS };
+                self.filter.join_bands(history, header.is_exact, &all[..used], &mut samples);
             }
             output.push(samples);
         }
@@ -248,6 +319,9 @@ impl<F: Filter> Core<F> {
             samples.resize(size, F::Sample::default());
             speakers.push(Speaker::LowFrequency);
             output.push(samples);
+        }
+        if let Some(mix) = mix {
+            remove_channels(&mix, &speakers, &mut output);
         }
         Ok((speakers, output))
     }
@@ -262,6 +336,26 @@ fn remove_center<N: Number>(header: &Header, speakers: &[Speaker], samples: &mut
         for i in 0..samples[side].len() {
             samples[side][i] = samples[side][i].without(samples[center][i]);
         }
+    }
+}
+
+/// Removes the channels of DTS-HD from the others, if they are mixed into them.
+fn remove_channels<N: Number>(mix: &MoreChannels, speakers: &[Speaker], samples: &mut [Vec<N>]) {
+    let Some(scale) = mix.scale else { return };
+    for (i, speaker) in speakers.iter().enumerate() {
+        if mix.speakers.contains(speaker) {
+            continue;
+        }
+        let mut output = std::mem::take(&mut samples[i]);
+        for (factors, other) in mix.factors.iter().zip(&mix.speakers) {
+            let Some(from) = speakers.iter().position(|speaker| speaker == other) else { continue };
+            for (_, factor) in factors.iter().filter(|factor| factor.0 == *speaker) {
+                for (sample, from) in output.iter_mut().zip(&samples[from]) {
+                    *sample = sample.plus(from.times(-factor));
+                }
+            }
+        }
+        samples[i] = output.iter().map(|sample| sample.times(scale)).collect();
     }
 }
 

@@ -32,6 +32,10 @@ pub(super) struct Header {
     pub front_sum: bool,
     /// The same for the surround channels.
     pub surround_sum: bool,
+    /// Whether there is more in the frame for twice the sample rate (DTS 96/24).
+    pub is_wide: bool,
+    /// Whether there are channels of DTS-HD in the frame.
+    pub has_more_channels: bool,
     /// Whether there is a channel for the back center after the other ones (DTS-ES).
     pub has_back_center: bool,
     /// Whether the surround channels have the back center in them too.
@@ -71,7 +75,7 @@ impl Header {
         // Times, more data after the channels, and facts about the recording
         bits.skip(3)?;
         let extension = bits.bits(3)?;
-        let has_back_center = bits.flag()? && extension == 0;
+        let extension = bits.flag()?.then_some(extension);
         let has_more_words = bits.flag()?;
         let low_frequency = match bits.bits(2)? {
             0 => None,
@@ -110,7 +114,9 @@ impl Header {
             is_exact,
             front_sum: front_sum || mode == 3,
             surround_sum,
-            has_back_center,
+            is_wide: extension == Some(2),
+            has_more_channels: extension == Some(6),
+            has_back_center: extension == Some(0),
             is_center_mixed,
         })
     }

@@ -353,7 +353,7 @@ fn reflection(code: i32) -> i32 {
 }
 
 /// Gives the speakers for the bits of a mask, from the lowest one on.
-fn find_speakers(mask: u32) -> Vec<Speaker> {
+pub(crate) fn find_speakers(mask: u32) -> Vec<Speaker> {
     use Speaker::*;
     let speakers = [
         FrontCenter,

@@ -44,8 +44,8 @@ These formats work:
 | DVD-Audio | Its `.aob` files, with MLP or samples without compression, up to 5.1 channels and 192 kHz |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
-| DTS | Up to 6.1 channels, in all four ways to pack it |
-| DTS-HD | Lossless (Master Audio), also with 96 and 192 kHz. DTS:X as its normal 7.1 channels, or with its four height channels. Other kinds are played as normal DTS |
+| DTS | Up to 6.1 channels, in all four ways to pack it, and with 96 kHz (DTS 96/24) |
+| DTS-HD | Lossless (Master Audio), also with 96 and 192 kHz. DTS:X as its normal 7.1 channels, or with its four height channels. The kinds with a loss (High Resolution) also have up to 7.1 channels, 96 kHz and high bitrates |
 | TrueHD, MLP | Up to 7.1 channels and 192 kHz. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
 | Spatial audio | Turns objects into channels for the speakers there are, with or without some above |
 | ALAC | Up to 7.1 channels and 32 bits, in packets from other containers |
@@ -131,6 +131,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   13.26, and of 23 small files with made-up sound from the original encoder. In about 500 random
   streams it is the same as in FFmpeg, apart from the places below and from some with 24 bits that are
   too loud. These streams came from a generator, as the original encoder was not run for this.
+- DTS-HD with a loss and DTS 96/24 were compared with the output of the decoder dcadec, in 7 short real files with up
+  to 7.1 channels. They differ by far less than one step of 16 bits.
 - TrueHD, MLP and lossless DTS-HD are identical, also in 16 real files. Only the first packet of a
   DTS-HD file can differ, as FFmpeg does not play it without a loss.
 - MP1 differs by less than one step of 16 bits, in 3 real files and 300 random ones.
@@ -174,9 +176,9 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   lossless part.
 - Atmos in AC-4, and MPEG-H.
 - Sound for headphones: the renderer is for speakers. Programs can make it from the objects.
-- DTS-HD that is not lossless: more channels, higher sample rates and higher bitrates are left out,
-  and the normal DTS frame is played. The kind for low bitrates (DTS Express) has no such frame, and
-  gives an error.
+- DTS Express, the DTS-HD for low bitrates, which gives an error. Its tables are not in any source that can be used
+  here.
+- DTS-HD with a loss that has more than one set of additional channels.
 - Lossless DTS-HD with channels of different sample rates, or with only one low frequency sample for
   128 others. This gives the normal DTS frame.
 - Monkey's Audio before version 3.80, and with floating point samples.
@@ -466,8 +468,8 @@ Microsoft's own decoder. They were only compared with the new ones at the end. T
 use are the same, as the format needs them, but those of the filter have more digits now. Three numbers
 have no effect on the sound, so they could not be found and were chosen.
 
-Two of the small test files, `back-center.dts` and `back-center-lossless.dts`, are the start of
-samples from the project dcadec, which are in the public domain. `random-5.1.ape` and
+Some of the small test files, `back-center.dts`, `back-center-lossless.dts`, `wide.dts`, `wide-7.1.dts` and
+`detail-7.1.dts`, are the start of samples from the project dcadec, which are in the public domain. `random-5.1.ape` and
 `random-32-bit.ape` are from the crate `oxideav-ape`, and were made with the original encoder. The
 files with `objects` in their name were made for this project with the encoder of Dolby, and all others
 without it.

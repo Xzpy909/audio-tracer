@@ -86,8 +86,13 @@ pub(super) fn multiply(a: i32, b: i32, bits: u32) -> i32 {
 /// from -15 dB on.
 fn read_loudness(bits: &mut BitReader) -> Result<(i32, Option<f64>)> {
     let sign = if bits.flag()? { 1 } else { -1 };
-    let step = match bits.bits(8)? {
-        0 => return Ok((sign, None)),
+    Ok((sign, loudness(bits.bits(8)?)?))
+}
+
+/// How loud something is for a code. It is `None` for silence.
+pub(crate) fn loudness(code: u32) -> Result<Option<f64>> {
+    let step = match code {
+        0 => return Ok(None),
         code => f64::from(code - 1),
     };
     let decibels = if step <= 60.0 {
@@ -99,7 +104,7 @@ fn read_loudness(bits: &mut BitReader) -> Result<(i32, Option<f64>)> {
     } else {
         return Err(DAMAGED);
     };
-    Ok((sign, Some(from_decibels(decibels))))
+    Ok(Some(from_decibels(decibels)))
 }
 
 /// The step near -3 dB is exactly half of the power.

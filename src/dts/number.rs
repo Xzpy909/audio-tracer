@@ -20,6 +20,10 @@ pub(super) trait Number: Copy + Default {
     fn predicted(self, last: &[Self; 4], factors: &[i16; 4]) -> Self;
     /// Gives a sample for another channel. The scale is in steps of 1/131072.
     fn joined(self, scale: i32) -> Self;
+    /// Adds a sample.
+    fn plus(self, other: Self) -> Self;
+    /// Multiplies with a factor.
+    fn times(self, factor: f64) -> Self;
     /// Gives the sum and the difference.
     fn sum_and_difference(self, other: Self) -> (Self, Self);
     /// Removes a sample that was mixed into this one, 3 dB more quiet.
@@ -60,6 +64,16 @@ impl Number for f32 {
     #[inline]
     fn joined(self, scale: i32) -> f32 {
         self * (scale as f32 / 131072.0)
+    }
+
+    #[inline]
+    fn plus(self, other: f32) -> f32 {
+        self + other
+    }
+
+    #[inline]
+    fn times(self, factor: f64) -> f32 {
+        self * factor as f32
     }
 
     #[inline]
@@ -110,6 +124,16 @@ impl Number for i32 {
     #[inline]
     fn joined(self, scale: i32) -> i32 {
         limit(shift_round(i64::from(self) * i64::from(scale), 17))
+    }
+
+    #[inline]
+    fn plus(self, other: i32) -> i32 {
+        limit(i64::from(self) + i64::from(other))
+    }
+
+    #[inline]
+    fn times(self, factor: f64) -> i32 {
+        limit((f64::from(self) * factor).round() as i64)
     }
 
     #[inline]

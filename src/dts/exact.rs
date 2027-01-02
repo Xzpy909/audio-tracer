@@ -115,7 +115,7 @@ impl ExactFilter {
     }
 
     /// The cosine transform of the bands.
-    fn transform(&self, bands: &[i32; BANDS]) -> [i32; MOST] {
+    fn transform(&self, bands: &[i32]) -> [i32; MOST] {
         let loudness: u64 = bands.iter().map(|band| u64::from(band.unsigned_abs())).sum();
         let shift = if loudness > 0x40_0000 { 2 } else { 0 };
         let mut all = [0; MOST];
@@ -175,6 +175,10 @@ impl Filter for ExactFilter {
     type Sample = i32;
     type History = ExactHistory;
 
+    fn set_wide(&mut self, is_wide: bool) {
+        self.is_wide = is_wide;
+    }
+
     fn size(&self) -> usize {
         if self.is_wide {
             MOST
@@ -187,7 +191,7 @@ impl Filter for ExactFilter {
         &mut self,
         history: &mut ExactHistory,
         is_exact: bool,
-        bands: &[i32; BANDS],
+        bands: &[i32],
         output: &mut Vec<i32>,
     ) {
         let size = self.size();
