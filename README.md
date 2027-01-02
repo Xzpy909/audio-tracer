@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/audio-tracer-logo-dark.svg">
+    <img src="assets/audio-tracer-logo-light.svg" alt="audio-tracer" width="480">
+  </picture>
+</p>
+
 # audio-tracer
 
 Audio decoders in pure Rust, with no dependencies and no unsafe code.
