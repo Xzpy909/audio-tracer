@@ -4,9 +4,9 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2,
-    mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma,
-    DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, ilbc, lpcm,
+    mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack,
+    wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -229,6 +229,10 @@ fn decode_speex_pieces(file: &[u8]) -> Results {
     file.chunks(150).map(|packet| decoder.decode(packet)).collect()
 }
 
+fn decode_ilbc(file: &[u8]) -> Results {
+    ilbc::IlbcFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 /// The files for the tests with damage.
 const FILES: &[(Decode, &[u8])] = &[
     (decode_ac3, data!("random-stereo.ac3")),
@@ -336,6 +340,8 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_smacker, data!("random-mono.smk")),
     (decode_amr, data!("tones.amr")),
     (decode_amr, data!("tones.awb")),
+    (decode_ilbc, data!("random-20.lbc")),
+    (decode_ilbc, data!("random-30.lbc")),
     (decode_shorten, data!("random-stereo.shn")),
     (decode_shorten, data!("random-mono.shn")),
 ];
@@ -467,6 +473,12 @@ fn speex_makes_up_missing_packets() {
     let missing = decoder.conceal();
     assert_eq!(missing.len(), 320);
     assert!(missing.channels()[0].iter().any(|sample| sample.abs() > 1e-4));
+}
+
+#[test]
+fn ilbc() {
+    check(decode_ilbc(data!("random-20.lbc")), data!("random-20.lbc.f32"), 1e-5);
+    check(decode_ilbc(data!("random-30.lbc")), data!("random-30.lbc.f32"), 1e-5);
 }
 
 #[test]

@@ -7,8 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, mp1, mp2, mp3, musepack,
-    sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame,
+    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, ilbc, mp1, mp2, mp3,
+    musepack, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
+    Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -55,6 +56,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'O', b'g', b'g', b'S', ..] => {
             vorbis::OggFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'#', b'!', b'i', b'L', b'B', b'C', ..] => {
+            ilbc::IlbcFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'#', b'!', b'A', b'M', b'R', ..] => {
             let reader = amr::AmrReader::new(&file)?;
