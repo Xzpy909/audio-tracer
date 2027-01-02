@@ -13,6 +13,7 @@ use super::Kind;
 use crate::bits::BitReader;
 use crate::error::Result;
 use gains::{median, Gains};
+pub use lines::filter;
 use lines::Lines;
 use noise::Noise;
 use post::{keep_loudness, PostFilter};
@@ -507,7 +508,7 @@ const BETWEEN: [i16; 61] = [
 
 /// Gives the sound the shape of the mouth. The memory is the end of the last output. Returns
 /// whether a number was too large.
-fn synthesize(
+pub fn synthesize(
     filter: &[i16; FILTER],
     input: &[i16],
     output: &mut [i16],

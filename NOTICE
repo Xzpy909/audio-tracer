@@ -28,6 +28,10 @@ OpenJOC, which is licensed under the Apache License, Version 2.0, and has the ta
 ETSI TS 103 420. The code was written anew, and the form of the tables was changed.
 Project: https://github.com/chyinan/OpenJOC
 
+src/g729 is based on the crate sipnab-g729, which is licensed under the Apache License, Version 2.0.
+The code was written anew in another form.
+Project: https://github.com/NormB/sipnab
+
 src/amr is based on the crates amr-nb and amr-wb, which are licensed under the Apache License,
 Version 2.0. The code was written anew in another form, and so was the form of the tables. The notices of these crates
 say:

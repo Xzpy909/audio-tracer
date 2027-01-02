@@ -18,6 +18,7 @@ These formats work:
 | G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
 | G.726 | With 16 to 40 kbit/s and one channel, also as G.721 and G.723 in AU files, and in WAV and AIFF files |
 | GSM | Full Rate (06.10), in `.gsm` and AIFF files, and both kinds of Microsoft in WAV and W64 files |
+| G.729 | Packets with 8 kbit/s, also those of Annex A, and the pauses of Annex B, in `.g729` and WAV files or from other containers |
 | iLBC | Packets with 20 and 30 milliseconds, in `.lbc` files or from other containers |
 | AMR | The sound of calls on mobile phones, with all eight bitrates, in `.amr` files or packets from other containers |
 | AMR-WB | The same with wider sound, also known as G.722.2, with all nine bitrates, in `.awb` files or packets from other containers |
@@ -70,6 +71,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - Speex differs by far less than one step of 16 bits from libspeex 1.2.1, in 3 real files and 540 made-up ones
   with all modes, pauses and lost packets. Only some lost packets differ a bit more. The decoder of FFmpeg is
   different, see below.
+- G.729 is identical to the crate `sipnab-g729` in 600 random streams with lost packets, pauses and very loud
+  sound. That crate gives the right output for all test files of the ITU. FFmpeg differs, see below.
 - iLBC is 20 to 35 dB away from FFmpeg, which calculates with 16 bits, in about 150 random streams with both
   sizes of packets and all kinds of copies. What makes speech clearer after that is not in FFmpeg, and is
   the same as in the crate `oxideav-ilbc`.
@@ -125,7 +128,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
 ALAC and Shorten, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -180,6 +183,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   channels, there were only the small files from the original encoder.
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
+- There were no real files for G.729.
 - There were no real files for iLBC. How lost packets are made up was not compared with another program.
 - There were no real files for SBC and HCA. All HCA files came from a generator and from the encoder of
   `cridecoder`, which is not the one of CRI.
@@ -218,6 +222,8 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   as the standard describes.
 - Speex: the decoder that is part of FFmpeg does not do what libspeex does to make speech clearer and to take
   away the lowest sounds. It also keeps the samples at the start and the end that do not belong to the sound.
+- G.729: speech is made clearer in the simpler way of Annex A, and in FFmpeg in the one of the main standard. Packets
+  are the same for both. FFmpeg does not know the packets for pauses.
 - iLBC: FFmpeg does not make speech clearer, as the standard recommends. Its output is far too loud for filters
   with a factor above about 2.5, and at the start of a file.
 - HCA: in the upper lines that two channels share, FFmpeg turns the second channel upside down, so that
@@ -267,7 +273,7 @@ AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrRead
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
-`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `adx::AdxFile`,
+`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `adx::AdxFile`,
 `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
 ```rust
@@ -309,7 +315,7 @@ for packet in TrueHdReader::new(&file) {
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
-`adpcm::Decoder`, `adx::Decoder`, `bink::Decoder`, `g722::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
+`adpcm::Decoder`, `adx::Decoder`, `bink::Decoder`, `g722::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
@@ -359,6 +365,7 @@ The decoders are new code. How the formats work was learned from these places:
 - GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file
 - AMR and AMR-WB: 3GPP TS 26.073 and TS 26.173, by way of the crates `amr-nb` and `amr-wb`
 - Speex: the source code of libspeex
+- G.729: the crates `sipnab-g729` and `oxideav-g729`
 - iLBC: RFC 3951, by way of the crate `oxideav-ilbc`, compared with FFmpeg
 - SBC: the A2DP specification of Bluetooth, by way of the crate `mini_sbc`
 - ADX: public descriptions, compared with FFmpeg
@@ -370,7 +377,7 @@ The decoders are new code. How the formats work was learned from these places:
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
-from the crate `oxideav-musepack`, and those in `src/g722.rs` and `src/ilbc/tables.rs` from `oxideav-g722` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
+from the crate `oxideav-musepack`, and those in `src/g722.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs` from `oxideav-g722`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
 the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`, and
 those in `src/amr` are from the crates `amr-nb` and `amr-wb`. Those in `src/speex/tables.rs` are from
 libspeex. The two
@@ -408,7 +415,7 @@ and the text of the license that you chose. With the Apache License, [NOTICE](NO
 Some parts and test files are an exception:
 
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack`,
-  `src/g722.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
+  `src/g722.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
   are the two test files from `oxideav-ape`.
 - Those in `src/hca/tables.rs` are licensed under the [MIT license of cridecoder](LICENSE-CRIDECODER) only.
 - Everything in `src/speex` is based on libspeex, and is licensed under the

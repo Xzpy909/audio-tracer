@@ -14,7 +14,7 @@ use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
 use crate::pcm::{AnyDecoder, Encoding, Format, PcmFile};
-use crate::{adpcm, g722, gsm};
+use crate::{adpcm, g722, g729, gsm};
 use std::ops::Deref;
 
 /// A WAV file in memory. All that it can do is in [`PcmFile`].
@@ -131,7 +131,7 @@ impl Sound {
                 .map(|decoder| Sound::Blocks(decoder.into()));
         }
         // The formats of telephones
-        if matches!(code, 0x31 | 0x32 | 0x28f) && channels > 1 {
+        if matches!(code, 0x31 | 0x32 | 0x83 | 0x28f) && channels > 1 {
             return Err(DecodeError::Unsupported("this kind of sound with more than one channel"));
         }
         if matches!(code, 0x31 | 0x32) {
@@ -142,6 +142,9 @@ impl Sound {
             };
             let decoder = gsm::Decoder::new(packing, sample_rate);
             return Ok(Sound::Blocks(decoder.into()));
+        }
+        if code == 0x83 {
+            return Ok(Sound::Blocks(g729::Decoder::new().into()));
         }
         if code == 0x28f {
             return Ok(Sound::Blocks(g722::Decoder::new(sample_rate).into()));
