@@ -10,12 +10,12 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::adpcm;
 use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
 use crate::labels;
 use crate::pcm::{Encoding, Format, PcmFile};
+use crate::{adpcm, g722, gsm};
 use std::ops::Deref;
 
 /// An AIFF file in memory. All that it can do is in [`PcmFile`].
@@ -74,25 +74,54 @@ impl<'a> AiffFile<'a> {
             }
         };
         let sample_rate = common.sample_rate;
+        // The length of these is the number of packets, or of bytes.
+        let one_channel = || match common.channels {
+            1 => Ok(()),
+            _ => Err(DecodeError::Unsupported("this kind of sound with more than one channel")),
+        };
         match common.format {
-            Some(format) => {
+            Stored::Pcm(format) => {
                 let data = cut(format.bytes * common.channels);
                 PcmFile::new(format, sample_rate, &speakers, data).map(AiffFile)
             }
-            None => {
+            Stored::Ima => {
                 let decoder = adpcm::Decoder::new(adpcm::Format::Apple, sample_rate, &speakers)?;
-                // The length is the number of packets.
                 let data = cut(decoder.block());
-                Ok(AiffFile(PcmFile::with_adpcm(decoder, data, None)))
+                Ok(AiffFile(PcmFile::with_blocks(decoder, data, None)))
+            }
+            Stored::Gsm => {
+                one_channel()?;
+                let decoder = gsm::Decoder::new(gsm::Packing::Usual, sample_rate);
+                Ok(AiffFile(PcmFile::with_blocks(decoder, data, None)))
+            }
+            Stored::G722 => {
+                one_channel()?;
+                Ok(AiffFile(PcmFile::with_blocks(g722::Decoder::new(sample_rate), data, None)))
+            }
+            Stored::G726 => {
+                // Only the sizes tell how many bits a sample has.
+                let bits = (data.len() * 8 / common.length.max(1)).clamp(2, 5) as u32;
+                let format = adpcm::Format::g726(bits, false);
+                let decoder = adpcm::Decoder::new(format, sample_rate, &speakers)?;
+                let length = Some(common.length as u64);
+                Ok(AiffFile(PcmFile::with_blocks(decoder, data, length)))
             }
         }
     }
 }
 
+/// How the sound is stored.
+enum Stored {
+    Pcm(Format),
+    Ima,
+    Gsm,
+    G722,
+    G726,
+}
+
 /// What the part with the settings says.
 struct Common {
-    /// Without one, it is ADPCM.
-    format: Option<Format>,
+    format: Stored,
     sample_rate: u32,
     channels: usize,
     /// The samples of each channel, or the packets if they are compressed.
@@ -121,6 +150,7 @@ impl Common {
                 Err(DecodeError::Unsupported("AIFF samples of this size"))
             }
         };
+        let common = |format| Ok(Common { format, sample_rate, channels, length });
         let other = |encoding, bytes| Ok(Format { encoding, bytes, big_endian: true });
         let kind = if is_new { content.get(18..22).ok_or(NO_FORMAT)? } else { b"NONE" };
         let format = match kind {
@@ -135,9 +165,12 @@ impl Common {
             b"fl64" | b"FL64" => other(Encoding::Float, 8),
             b"ulaw" | b"ULAW" => other(Encoding::MuLaw, 1),
             b"alaw" | b"ALAW" => other(Encoding::ALaw, 1),
-            b"ima4" => return Ok(Common { format: None, sample_rate, channels, length }),
+            b"ima4" => return common(Stored::Ima),
+            b"GSM " | b"agsm" => return common(Stored::Gsm),
+            b"G722" => return common(Stored::G722),
+            b"G726" => return common(Stored::G726),
             _ => Err(DecodeError::Unsupported("this kind of sound in an AIFF file")),
         }?;
-        Ok(Common { format: Some(format), sample_rate, channels, length })
+        common(Stored::Pcm(format))
     }
 }

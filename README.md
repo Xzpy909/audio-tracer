@@ -15,6 +15,9 @@ These formats work:
 | AIFF, AU | The same kinds of samples, also in AIFF-C files |
 | CAF | The same kinds of samples, ADPCM and ALAC. For other formats, it gives the packets |
 | ADPCM | The one of Microsoft with one or two channels, and the one of the IMA with any number: in WAV and W64 files with 3 or 4 bits, the kind for the Xbox, and the kind of Apple in AIFF and CAF files |
+| G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
+| G.726 | With 16 to 40 kbit/s and one channel, also as G.721 and G.723 in AU files, and in WAV and AIFF files |
+| GSM | Full Rate (06.10), in `.gsm` and AIFF files, and both kinds of Microsoft in WAV and W64 files |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
 | AC-3 | Up to 5.1 channels |
@@ -45,6 +48,12 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   files and about 190 others, most of them random. The one of the IMA in WAV files is identical to
   libsndfile 1.2.2, in 8 real files and 50 others. FFmpeg rounds it in another way. With that way, this
   decoder gives the same as FFmpeg, also for 3 bits and the Xbox.
+- G.722 is identical, in 3 real files and a random one.
+- G.726 is identical to the crate `oxideav-adpcm`, which follows the standard, in 1200 random streams with
+  all four bitrates. FFmpeg and libsndfile are different, see below.
+- GSM is identical to the library libgsm, in 6 real files and random ones. FFmpeg gives the same unless the
+  sound is far too loud. The kind of MSN Messenger is identical to FFmpeg, in one real file and one made of
+  tones.
 - DSD: the bits are right in 80 random DSF files and 80 DFF files. DST gives the right bits in 520
   random streams. In two real files with DST, stereo and 5.0, it is identical to FFmpeg. As in WavPack,
   the filter for normal samples is an own one.
@@ -89,7 +98,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1
 and ALAC, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM takes 1 millisecond or less. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM and the formats of telephones take 1 millisecond or less. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -110,8 +119,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   128 others. This gives the normal DTS frame.
 - Monkey's Audio before version 3.80, and with floating point samples.
 - WavPack before version 4, and TTA with floating point samples.
-- ADPCM in AU files, which is the one of telephones (G.721 and G.723), and in WAV files with the highest
-  byte first. Microsoft ADPCM with more than two channels.
+- ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
+  more than one.
 - MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
 - The checksums and tags of MP3 files are not read.
 - LPCM of DVD-Audio, which has other packets than DVDs with video.
@@ -161,6 +170,10 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   the real files with 24 bits are decoded wrongly. This decoder does what the original source code does.
 - ADPCM of the IMA in WAV files: a step is the sum of up to four parts, and each part is rounded.
   FFmpeg rounds only the sum. The packets for the Xbox have 64 samples, but FFmpeg gives 65.
+- G.726: FFmpeg rounds the size of the steps in another way. With 40 kbit/s, it also forgets twice as fast
+  as the standard says. Both make sounds a bit different. libsndfile leaves out a rounding on purpose.
+- G.721 in WAV files has the first sample in the lowest bits, as libsndfile writes and reads it. FFmpeg
+  expects it in the highest, which makes noise of the only real file.
 - MP3 with intensity stereo, which is rare: with the low sample rates of MPEG-2, FFmpeg and mpg123 give
   other sound, and also differ from each other. The standard does not say what the highest band does if
   the one below it has two channels. This decoder does what the test files of minimp3 expect.
@@ -204,7 +217,7 @@ DTS, MP1, MP2, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp1:
 `mp2::Mp2Reader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
-`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole
+`aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `gsm::GsmFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole
 files. They all work like this:
 
 ```rust
@@ -246,7 +259,7 @@ for packet in TrueHdReader::new(&file) {
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
-`adpcm::Decoder` is for ADPCM packets from other containers.
+`adpcm::Decoder`, `g722::Decoder` and `gsm::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
@@ -290,12 +303,15 @@ The decoders are new code. How the formats work was learned from these places:
 - WMA Professional and Lossless: there is no public description. What is known about them comes mostly
   from the decoders of FFmpeg. This is new code, and the source code of FFmpeg was not looked at for it
 - ADPCM: the descriptions of Microsoft and the IMA, compared with FFmpeg and libsndfile
+- G.722: ITU-T G.722, by way of the crate `oxideav-g722`
+- G.726: ITU-T G.726, compared with the crate `oxideav-adpcm`
+- GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file
 - DST: the crate `dst-decoder`, which follows the reference decoder of ISO/IEC 14496-3
 - The lists of speakers in CAF and AIFF files: Core Audio, compared with FFmpeg
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
-from the crate `oxideav-musepack`. The table of noise for TrueHD is from the crate `truehd`. The two
+from the crate `oxideav-musepack`, and those in `src/g722.rs` from `oxideav-g722`. The table of noise for TrueHD is from the crate `truehd`. The two
 tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
 
 MP3 comes from mp3-tracer, which has the same license. The values of its codes were taken from minimp3,
@@ -329,8 +345,8 @@ and the text of the license that you chose. With the Apache License, [NOTICE](NO
 
 Some parts and test files are an exception:
 
-- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2` and `src/musepack`, and
-  the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
+- Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack` and
+  `src/g722.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
   are the two test files from `oxideav-ape`.
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
   [Apache License, Version 2.0](LICENSE-APACHE) only. So are `src/objects/metadata.rs`,

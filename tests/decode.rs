@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, lpcm, mp1, mp2, mp3, musepack, ogg, truehd,
-    tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, g722, gsm, lpcm, mp1, mp2, mp3, musepack, ogg,
+    truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -170,8 +170,16 @@ fn decode_wma(file: &[u8]) -> Results {
     file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_g722(file: &[u8]) -> Results {
+    g722::G722File::new(file).frames().collect()
+}
+
+fn decode_gsm(file: &[u8]) -> Results {
+    gsm::GsmFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 /// The files for the tests with damage.
-const FILES: [(Decode, &[u8]); 79] = [
+const FILES: &[(Decode, &[u8])] = &[
     (decode_ac3, data!("random-stereo.ac3")),
     (decode_ac3, data!("random-surround.ac3")),
     (decode_ac3, data!("tones.ac3")),
@@ -251,6 +259,12 @@ const FILES: [(Decode, &[u8]); 79] = [
     (decode_mp3, data!("stereo_44100.mp3")),
     (decode_mp3, data!("joint_48000.mp3")),
     (decode_mp3, data!("mono_8000.mp3")),
+    (decode_au, data!("tones-3-bit.au")),
+    (decode_au, data!("tones-4-bit.au")),
+    (decode_g722, data!("random-mono.g722")),
+    (decode_gsm, data!("random-mono.gsm")),
+    (decode_wav, data!("random-gsm.wav")),
+    (decode_wav, data!("tones-msn-gsm.wav")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -314,6 +328,26 @@ fn dts_with_a_back_center() {
 fn alac() {
     // This comparison is with the decoder of Apple.
     check(decode_alac(data!("random-stereo.alac")), data!("random-stereo.alac.f32"), 0.0);
+}
+
+#[test]
+fn g722() {
+    check(decode_g722(data!("random-mono.g722")), data!("random-mono.g722.f32"), 0.0);
+}
+
+#[test]
+fn g726() {
+    // The sound was made with another program that follows the standard, as FFmpeg rounds differently.
+    check(decode_au(data!("tones-3-bit.au")), data!("tones-3-bit.au.f32"), 0.0);
+    check(decode_au(data!("tones-4-bit.au")), data!("tones-4-bit.au.f32"), 0.0);
+    check(decode_au(data!("tones-5-bit.au")), data!("tones-5-bit.au.f32"), 0.0);
+}
+
+#[test]
+fn gsm() {
+    check(decode_gsm(data!("random-mono.gsm")), data!("random-mono.gsm.f32"), 0.0);
+    check(decode_wav(data!("random-gsm.wav")), data!("random-gsm.wav.f32"), 0.0);
+    check(decode_wav(data!("tones-msn-gsm.wav")), data!("tones-msn-gsm.wav.f32"), 0.0);
 }
 
 #[test]

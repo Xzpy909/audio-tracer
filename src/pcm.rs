@@ -12,9 +12,9 @@
 //! # Ok::<(), audio_tracer::DecodeError>(())
 //! ```
 
-use crate::adpcm;
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
+use crate::{adpcm, g722, gsm};
 
 /// What the bits of a sample mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,8 +134,8 @@ impl Decoder {
     }
 }
 
-/// The sound of a file in memory, uncompressed or as ADPCM. The modules for the kinds of files make
-/// it.
+/// The sound of a file in memory: uncompressed, as ADPCM, or in another format that is made of packets
+/// with the same size. The modules for the kinds of files make it.
 #[derive(Clone, Debug)]
 pub struct PcmFile<'a> {
     decoder: AnyDecoder,
@@ -157,49 +157,47 @@ impl<'a> PcmFile<'a> {
     ) -> Result<Self> {
         let decoder = Decoder::new(format, sample_rate, speakers)?;
         let length = (data.len() / decoder.block()) as u64;
-        Ok(PcmFile { decoder: AnyDecoder::Pcm(decoder), length, data })
+        Ok(PcmFile { decoder: decoder.into(), length, data })
     }
 
-    /// Makes a file with ADPCM. The length is what the file says about its samples.
-    pub(crate) fn with_adpcm(decoder: adpcm::Decoder, data: &'a [u8], length: Option<u64>) -> Self {
-        let total = decoder.total_samples(data.len());
+    /// Makes a file with packets. The length is what the file says about its samples.
+    pub(crate) fn with_blocks(
+        decoder: impl Into<AnyDecoder>,
+        data: &'a [u8],
+        length: Option<u64>,
+    ) -> Self {
+        let decoder = decoder.into();
+        let (block, samples) = decoder.sizes();
+        let whole = (data.len() / block) as u64 * samples as u64;
+        let total = whole + decoder.samples_in(data.len() % block) as u64;
         // Only the last packet can have too many samples. Other lengths are wrong.
         let length = length
-            .filter(|&length| length <= total && total - length < decoder.samples() as u64)
+            .filter(|&length| length <= total && total - length < samples as u64)
             .unwrap_or(total);
-        PcmFile { decoder: AnyDecoder::Adpcm(decoder), length, data }
+        PcmFile { decoder, length, data }
     }
 
     /// How the samples are stored, if they are uncompressed.
     pub fn format(&self) -> Option<Format> {
         match &self.decoder {
             AnyDecoder::Pcm(decoder) => Some(decoder.format),
-            AnyDecoder::Adpcm(_) => None,
+            _ => None,
         }
     }
 
     /// Samples per second.
     pub fn sample_rate(&self) -> u32 {
-        match &self.decoder {
-            AnyDecoder::Pcm(decoder) => decoder.sample_rate(),
-            AnyDecoder::Adpcm(decoder) => decoder.sample_rate(),
-        }
+        self.decoder.as_blocks().sample_rate()
     }
 
     /// The speakers in the order in which the frames have them.
     pub fn speakers(&self) -> &[Speaker] {
-        match &self.decoder {
-            AnyDecoder::Pcm(decoder) => decoder.speakers(),
-            AnyDecoder::Adpcm(decoder) => decoder.speakers(),
-        }
+        self.decoder.as_blocks().speakers()
     }
 
     /// The speakers in the order in which the [`data`](Self::data) has their channels.
     pub fn stored_speakers(&self) -> &[Speaker] {
-        match &self.decoder {
-            AnyDecoder::Pcm(decoder) => &decoder.stored,
-            AnyDecoder::Adpcm(decoder) => decoder.stored_speakers(),
-        }
+        self.decoder.as_blocks().stored_speakers()
     }
 
     /// The stored samples.
@@ -220,10 +218,7 @@ impl<'a> PcmFile<'a> {
     /// Decodes all samples. After a damaged packet, it goes on with the next.
     pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
         let mut decoder = self.decoder.clone();
-        let (block, samples) = match &decoder {
-            AnyDecoder::Pcm(decoder) => (decoder.block().saturating_mul(FRAME), FRAME),
-            AnyDecoder::Adpcm(decoder) => (decoder.block(), decoder.samples()),
-        };
+        let (block, samples) = decoder.sizes();
         let mut left = self.length;
         self.data.chunks(block).map_while(move |packet| {
             if left == 0 {
@@ -231,11 +226,7 @@ impl<'a> PcmFile<'a> {
             }
             let length = left.min(samples as u64);
             left -= length;
-            let frame = match &mut decoder {
-                AnyDecoder::Pcm(decoder) => decoder.decode(packet),
-                AnyDecoder::Adpcm(decoder) => decoder.decode(packet),
-            };
-            Some(frame.map(|mut frame| {
+            Some(decoder.as_blocks_mut().decode(packet).map(|mut frame| {
                 frame.trim(0, length as usize);
                 frame
             }))
@@ -245,8 +236,8 @@ impl<'a> PcmFile<'a> {
     /// Makes a decoder for the [`data`](Self::data), if it is uncompressed.
     pub fn decoder(&self) -> Option<Decoder> {
         match &self.decoder {
-            AnyDecoder::Pcm(decoder) => Some(decoder.clone()),
-            AnyDecoder::Adpcm(_) => None,
+            AnyDecoder::Pcm(decoder) => Some((**decoder).clone()),
+            _ => None,
         }
     }
 
@@ -256,17 +247,98 @@ impl<'a> PcmFile<'a> {
     /// [`samples`](adpcm::Decoder::samples) tell where each one is.
     pub fn adpcm_decoder(&self) -> Option<adpcm::Decoder> {
         match &self.decoder {
-            AnyDecoder::Pcm(_) => None,
-            AnyDecoder::Adpcm(decoder) => Some(decoder.clone()),
+            AnyDecoder::Adpcm(decoder) => Some((**decoder).clone()),
+            _ => None,
         }
     }
 }
 
-/// A decoder for what files can hold.
-#[derive(Clone, Debug)]
-enum AnyDecoder {
+/// A decoder for packets that have the same size, apart from the last one.
+pub(crate) trait BlockDecoder {
+    fn sample_rate(&self) -> u32;
+    fn speakers(&self) -> &[Speaker];
+    /// In the order in which the channels are stored.
+    fn stored_speakers(&self) -> &[Speaker];
+    /// The bytes of a packet.
+    fn block(&self) -> usize;
+    /// The samples of a packet that has this many bytes.
+    fn samples_in(&self, size: usize) -> usize;
+    fn decode(&mut self, packet: &[u8]) -> Result<Frame>;
+}
+
+macro_rules! any_decoder {
+    ($($name:ident($type:ty),)*) => {
+        /// A decoder for what files can hold.
+        #[derive(Clone, Debug)]
+        pub(crate) enum AnyDecoder {
+            $($name(Box<$type>),)*
+        }
+
+        impl AnyDecoder {
+            fn as_blocks(&self) -> &dyn BlockDecoder {
+                match self {
+                    $(AnyDecoder::$name(decoder) => &**decoder,)*
+                }
+            }
+
+            fn as_blocks_mut(&mut self) -> &mut dyn BlockDecoder {
+                match self {
+                    $(AnyDecoder::$name(decoder) => &mut **decoder,)*
+                }
+            }
+        }
+
+        $(impl From<$type> for AnyDecoder {
+            fn from(decoder: $type) -> Self {
+                AnyDecoder::$name(Box::new(decoder))
+            }
+        })*
+    };
+}
+
+any_decoder! {
     Pcm(Decoder),
     Adpcm(adpcm::Decoder),
+    G722(g722::Decoder),
+    Gsm(gsm::Decoder),
+}
+
+impl AnyDecoder {
+    /// The bytes and the samples of a packet.
+    fn sizes(&self) -> (usize, usize) {
+        let decoder = self.as_blocks();
+        (decoder.block(), decoder.samples_in(decoder.block()))
+    }
+
+    fn samples_in(&self, size: usize) -> usize {
+        self.as_blocks().samples_in(size)
+    }
+}
+
+impl BlockDecoder for Decoder {
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    fn speakers(&self) -> &[Speaker] {
+        &self.speakers
+    }
+
+    fn stored_speakers(&self) -> &[Speaker] {
+        &self.stored
+    }
+
+    fn block(&self) -> usize {
+        Decoder::block(self).saturating_mul(FRAME)
+    }
+
+    fn samples_in(&self, size: usize) -> usize {
+        size / Decoder::block(self)
+    }
+
+    fn decode(&mut self, packet: &[u8]) -> Result<Frame> {
+        Decoder::decode(self, packet)
+    }
 }
 
 /// Damaged files can have values that are not numbers.

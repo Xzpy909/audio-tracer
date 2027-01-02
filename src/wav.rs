@@ -10,11 +10,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::adpcm;
 use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
-use crate::pcm::{Encoding, Format, PcmFile};
+use crate::pcm::{AnyDecoder, Encoding, Format, PcmFile};
+use crate::{adpcm, g722, gsm};
 use std::ops::Deref;
 
 /// A WAV file in memory. All that it can do is in [`PcmFile`].
@@ -84,7 +84,7 @@ impl<'a> WavFile<'a> {
             Sound::Pcm { format, sample_rate, speakers } => {
                 PcmFile::new(format, sample_rate, &speakers, data)?
             }
-            Sound::Adpcm(decoder) => PcmFile::with_adpcm(decoder, data, length),
+            Sound::Blocks(decoder) => PcmFile::with_blocks(decoder, data, length),
         }))
     }
 }
@@ -92,7 +92,7 @@ impl<'a> WavFile<'a> {
 /// What the part with the settings says.
 enum Sound {
     Pcm { format: Format, sample_rate: u32, speakers: Vec<Speaker> },
-    Adpcm(adpcm::Decoder),
+    Blocks(AnyDecoder),
 }
 
 impl Sound {
@@ -118,13 +118,33 @@ impl Sound {
             2 => Some(adpcm::Format::Microsoft { block, more_factors: more_factors(content) }),
             0x11 => Some(adpcm::Format::Ima { block, bits: field(14, 2)? as u32 }),
             0x69 => Some(adpcm::Format::Xbox),
+            0x14 | 0x40 | 0x45 | 0x64 => {
+                Some(adpcm::Format::g726(field(14, 2)? as u32, code != 0x40))
+            }
             _ => None,
         };
         if let Some(format) = adpcm {
             if order == Order::Big {
                 return Err(DecodeError::Unsupported("ADPCM with the highest byte first"));
             }
-            return adpcm::Decoder::new(format, sample_rate, &speakers).map(Sound::Adpcm);
+            return adpcm::Decoder::new(format, sample_rate, &speakers)
+                .map(|decoder| Sound::Blocks(decoder.into()));
+        }
+        // The formats of telephones
+        if matches!(code, 0x31 | 0x32 | 0x28f) && channels > 1 {
+            return Err(DecodeError::Unsupported("this kind of sound with more than one channel"));
+        }
+        if matches!(code, 0x31 | 0x32) {
+            let packing = match block {
+                65 => gsm::Packing::Microsoft,
+                41 if code == 0x32 => gsm::Packing::Msn,
+                _ => return Err(DecodeError::Unsupported("GSM packets of this size")),
+            };
+            let decoder = gsm::Decoder::new(packing, sample_rate);
+            return Ok(Sound::Blocks(decoder.into()));
+        }
+        if code == 0x28f {
+            return Ok(Sound::Blocks(g722::Decoder::new(sample_rate).into()));
         }
         if !block.is_multiple_of(channels) {
             return Err(not_possible);
