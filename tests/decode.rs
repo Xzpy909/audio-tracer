@@ -376,6 +376,10 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_lc3, data!("tones-10ms.lc3")),
     (decode_lc3, data!("tones-wide.lc3")),
     (decode_lc3, data!("tones-high.lc3")),
+    (decode_wav, data!("random-stereo.at9")),
+    (decode_wav, data!("random-mono.at9")),
+    (decode_wav, data!("random-5.1.at9")),
+    (decode_wav, data!("random-96-khz.at9")),
     (decode_shorten, data!("random-stereo.shn")),
     (decode_shorten, data!("random-mono.shn")),
 ];
@@ -522,6 +526,19 @@ fn g729() {
 fn ilbc() {
     check(decode_ilbc(data!("random-20.lbc")), data!("random-20.lbc.f32"), 1e-5);
     check(decode_ilbc(data!("random-30.lbc")), data!("random-30.lbc.f32"), 1e-5);
+}
+
+#[test]
+fn atrac9() {
+    check(decode_wav(data!("random-stereo.at9")), data!("random-stereo.at9.f32"), 1e-5);
+    check(decode_wav(data!("random-mono.at9")), data!("random-mono.at9.f32"), 1e-5);
+    check(decode_wav(data!("random-5.1.at9")), data!("random-5.1.at9.f32"), 1e-5);
+    check(decode_wav(data!("random-96-khz.at9")), data!("random-96-khz.at9.f32"), 1e-5);
+    // After a damaged packet, the next one starts anew
+    let mut decoder = audio_tracer::atrac9::Decoder::new([0xfe, 0x74, 0x17, 0xf0]).unwrap();
+    assert_eq!((decoder.block(), decoder.samples()), (768, 1024));
+    assert!(decoder.decode(&[0xff; 768]).is_err());
+    assert!(decoder.decode(&[0; 767]).is_err());
 }
 
 #[test]

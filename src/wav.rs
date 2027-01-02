@@ -14,7 +14,7 @@ use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
 use crate::pcm::{AnyDecoder, Encoding, Format, PcmFile};
-use crate::{adpcm, g722, g729, gsm};
+use crate::{adpcm, atrac9, g722, g729, gsm};
 use std::ops::Deref;
 
 /// A WAV file in memory. All that it can do is in [`PcmFile`].
@@ -34,6 +34,11 @@ const NO_FORMAT: DecodeError = DecodeError::Invalid("a WAV file does not say wha
 /// The rest of the identifier that starts with a format code, in WAV files with more than two
 /// channels or 16 bits.
 const SUBFORMAT: [u8; 14] = [0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71];
+
+/// The identifier of ATRAC9.
+const ATRAC9: [u8; 16] = [
+    0xd2, 0x42, 0xe1, 0x47, 0xba, 0x36, 0x8d, 0x4d, 0x88, 0xfc, 0x61, 0x65, 0x4f, 0x8c, 0x83, 0x6c,
+];
 
 /// How the names of the parts of a W64 file go on after the first four letters.
 const W64_NAME: [u8; 12] = [0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a];
@@ -57,6 +62,7 @@ impl<'a> WavFile<'a> {
         };
         let (mut wav, mut data) = (None, None);
         let (mut large_size, mut length) = (None, None);
+        let mut delay = 0;
         for chunk in layout.chunks(file.get(start..).unwrap_or(&[])) {
             if is_w64 && chunk.name[4..] != W64_NAME {
                 continue;
@@ -74,7 +80,10 @@ impl<'a> WavFile<'a> {
                     data = Some(chunk.data);
                 }
                 b"fmt " if data.is_none() => wav = Some(Sound::read(chunk.data, order)?),
-                b"fact" => length = order.field(chunk.data, 0, layout.size),
+                b"fact" => {
+                    length = order.field(chunk.data, 0, layout.size);
+                    delay = order.field(chunk.data, 8, 4).unwrap_or(0);
+                }
                 b"ds64" => large_size = order.field(chunk.data, 8, 8).filter(|&size| size != 0),
                 _ => {}
             }
@@ -83,6 +92,11 @@ impl<'a> WavFile<'a> {
         Ok(WavFile(match wav.ok_or(NO_FORMAT)? {
             Sound::Pcm { format, sample_rate, speakers } => {
                 PcmFile::new(format, sample_rate, &speakers, data)?
+            }
+            Sound::Blocks(decoder @ AnyDecoder::Atrac9(_)) => {
+                // Here the length is the one without the samples that are left out
+                let file = PcmFile::with_blocks(decoder, data, None);
+                file.cut(delay, length.unwrap_or(u64::MAX))
             }
             Sound::Blocks(decoder) => PcmFile::with_blocks(decoder, data, length),
         }))
@@ -106,6 +120,11 @@ impl Sound {
         if code == 0xfffe {
             speakers = Speaker::named(field(20, 4)? as u32, channels);
             code = field(24, 2)?;
+            if content.get(24..40) == Some(&ATRAC9) {
+                let settings = content.get(44..48).ok_or(NO_FORMAT)?;
+                let settings = [settings[0], settings[1], settings[2], settings[3]];
+                return Ok(Sound::Blocks(atrac9::Decoder::new(settings)?.into()));
+            }
             if content.get(26..40) != Some(&SUBFORMAT) {
                 return Err(DecodeError::Unsupported("this kind of sound in a WAV file"));
             }

@@ -14,7 +14,7 @@
 
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
-use crate::{adpcm, adx, g722, g729, gsm, ilbc};
+use crate::{adpcm, adx, atrac9, g722, g729, gsm, ilbc};
 
 /// What the bits of a sample mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +139,9 @@ impl Decoder {
 #[derive(Clone, Debug)]
 pub struct PcmFile<'a> {
     decoder: AnyDecoder,
-    /// The samples in each channel.
+    /// The samples at the start that are left out.
+    skip: usize,
+    /// The samples in each channel, without those.
     length: u64,
     data: &'a [u8],
 }
@@ -157,7 +159,7 @@ impl<'a> PcmFile<'a> {
     ) -> Result<Self> {
         let decoder = Decoder::new(format, sample_rate, speakers)?;
         let length = (data.len() / decoder.block()) as u64;
-        Ok(PcmFile { decoder: decoder.into(), length, data })
+        Ok(PcmFile { decoder: decoder.into(), skip: 0, length, data })
     }
 
     /// Makes a file with packets. The length is what the file says about its samples.
@@ -174,7 +176,15 @@ impl<'a> PcmFile<'a> {
         let length = length
             .filter(|&length| length <= total && total - length < samples as u64)
             .unwrap_or(total);
-        PcmFile { decoder, length, data }
+        PcmFile { decoder, skip: 0, length, data }
+    }
+
+    /// Leaves out the samples before the start, and those after this length.
+    pub(crate) fn cut(mut self, start: u64, length: u64) -> Self {
+        let start = start.min(self.length);
+        self.skip = start as usize;
+        self.length = length.min(self.length - start);
+        self
     }
 
     /// How the samples are stored, if they are uncompressed.
@@ -219,15 +229,17 @@ impl<'a> PcmFile<'a> {
     pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + use<'a> {
         let mut decoder = self.decoder.clone();
         let (block, samples) = decoder.sizes();
-        let mut left = self.length;
+        let (mut skip, mut left) = (self.skip, self.length);
         self.data.chunks(block).map_while(move |packet| {
             if left == 0 {
                 return None;
             }
-            let length = left.min(samples as u64);
+            let start = skip.min(samples);
+            skip -= start;
+            let length = left.min((samples - start) as u64);
             left -= length;
             Some(decoder.as_blocks_mut().decode(packet).map(|mut frame| {
-                frame.trim(0, length as usize);
+                frame.trim(start, start + length as usize);
                 frame
             }))
         })
@@ -300,6 +312,7 @@ any_decoder! {
     Pcm(Decoder),
     Adpcm(adpcm::Decoder),
     Adx(adx::Decoder),
+    Atrac9(atrac9::Decoder),
     G729(g729::Decoder),
     G722(g722::Decoder),
     Gsm(gsm::Decoder),
