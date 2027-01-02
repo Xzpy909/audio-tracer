@@ -14,7 +14,7 @@
 
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
-use crate::{adpcm, g722, gsm};
+use crate::{adpcm, adx, g722, gsm};
 
 /// What the bits of a sample mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,6 +299,7 @@ macro_rules! any_decoder {
 any_decoder! {
     Pcm(Decoder),
     Adpcm(adpcm::Decoder),
+    Adx(adx::Decoder),
     G722(g722::Decoder),
     Gsm(gsm::Decoder),
 }
