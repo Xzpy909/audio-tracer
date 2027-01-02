@@ -14,7 +14,7 @@
 
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
-use crate::{adpcm, adx, atrac9, g722, g729, gsm, ilbc};
+use crate::{adpcm, adx, atrac9, g722, g7231, g728, g729, gsm, ilbc};
 
 /// What the bits of a sample mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,6 +313,8 @@ any_decoder! {
     Adpcm(adpcm::Decoder),
     Adx(adx::Decoder),
     Atrac9(atrac9::Decoder),
+    G7231(g7231::Decoder),
+    G728(g728::Decoder),
     G729(g729::Decoder),
     G722(g722::Decoder),
     Gsm(gsm::Decoder),

@@ -18,6 +18,8 @@ These formats work:
 | G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
 | G.726 | With 16 to 40 kbit/s and one channel, also as G.721 and G.723 in AU files, and in WAV and AIFF files |
 | GSM | Full Rate (06.10), in `.gsm` and AIFF files, and both kinds of Microsoft in WAV and W64 files |
+| G.723.1 | Packets with 5.3 and 6.3 kbit/s, and the pauses of Annex A, in WAV files or from other containers |
+| G.728 | With 16 kbit/s, in WAV files or packets from other containers |
 | G.729 | Packets with 8 kbit/s, also those of Annex A, and the pauses of Annex B, in `.g729` and WAV files or from other containers |
 | iLBC | Packets with 20 and 30 milliseconds, in `.lbc` files or from other containers |
 | AMR | The sound of calls on mobile phones, with all eight bitrates, in `.amr` files or packets from other containers |
@@ -73,6 +75,11 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - Speex differs by far less than one step of 16 bits from libspeex 1.2.1, in 3 real files and 540 made-up ones
   with all modes, pauses and lost packets. Only some lost packets differ a bit more. The decoder of FFmpeg is
   different, see below.
+- G.723.1 differs by at most a few steps of 16 bits, in a real file and about 30,000 random packets with both
+  bitrates. The noise in pauses and most lost packets are the same too, apart from rounding. Without the filter that
+  makes speech clearer, random packets are identical, or nearly so if they are very loud.
+- G.728 differs by far less than one step of 16 bits from the crate `oxideav-g728`, in 200 streams, half of them
+  from its encoder, and half with lost packets. FFmpeg 6.1 does not know this format.
 - G.729 is identical to the crate `sipnab-g729` in 600 random streams with lost packets, pauses and very loud
   sound. That crate gives the right output for all test files of the ITU. FFmpeg differs, see below.
 - iLBC is 20 to 35 dB away from FFmpeg, which calculates with 16 bits, in about 150 random streams with both
@@ -136,7 +143,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
 ALAC and Shorten, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, LC3 5, ATRAC9 4, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -193,7 +200,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   channels, there were only the small files from the original encoder.
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
-- There were no real files for G.729.
+- There were no real files for G.728 and G.729.
 - There were no real files for iLBC. How lost packets are made up was not compared with another program.
 - There were no real files for LC3, only those from the encoder of liblc3.
 - There was only one real file for ATRAC9, with two channels. 7.1 was
@@ -235,6 +242,8 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   as the standard describes.
 - Speex: the decoder that is part of FFmpeg does not do what libspeex does to make speech clearer and to take
   away the lowest sounds. It also keeps the samples at the start and the end that do not belong to the sound.
+- G.723.1: in a packet with an impossible number for the places of the pulses, FFmpeg leaves the pulses out. Here
+  this is an error.
 - G.729: speech is made clearer in the simpler way of Annex A, and in FFmpeg in the one of the main standard. Packets
   are the same for both. FFmpeg does not know the packets for pauses.
 - iLBC: FFmpeg does not make speech clearer, as the standard recommends. Its output is far too loud for filters
@@ -330,7 +339,7 @@ for packet in TrueHdReader::new(&file) {
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
-`adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `g722::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
+`adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
@@ -380,6 +389,8 @@ The decoders are new code. How the formats work was learned from these places:
 - GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file
 - AMR and AMR-WB: 3GPP TS 26.073 and TS 26.173, by way of the crates `amr-nb` and `amr-wb`
 - Speex: the source code of libspeex
+- G.723.1: the crate `oxideav-g7231`, compared with FFmpeg. How it rounds was worked out from the output of FFmpeg
+- G.728: the crate `oxideav-g728`
 - G.729: the crates `sipnab-g729` and `oxideav-g729`
 - iLBC: RFC 3951, by way of the crate `oxideav-ilbc`, compared with FFmpeg
 - LC3: the source code of liblc3
@@ -394,7 +405,8 @@ The decoders are new code. How the formats work was learned from these places:
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
-from the crate `oxideav-musepack`, and those in `src/g722.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs` from `oxideav-g722`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
+from the crate `oxideav-musepack`, and those in `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`
+from `oxideav-g722`, `oxideav-g7231`, `oxideav-g728`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
 the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`, and
 those in `src/amr` are from the crates `amr-nb` and `amr-wb`. Those in `src/speex/tables.rs` are from
 libspeex, those in `src/lc3` from liblc3, and those in `src/atrac9/tables.rs` from the crate `atrac9`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
@@ -431,7 +443,7 @@ and the text of the license that you chose. With the Apache License, [NOTICE](NO
 Some parts and test files are an exception:
 
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack`,
-  `src/g722.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
+  `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
   are the two test files from `oxideav-ape`.
 - Those in `src/hca/tables.rs` are licensed under the [MIT license of cridecoder](LICENSE-CRIDECODER) only.
 - Everything in `src/atrac9` is based on LibAtrac9 and the crate `atrac9`, and is licensed under their
