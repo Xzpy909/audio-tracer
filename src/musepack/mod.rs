@@ -1,4 +1,4 @@
-//! Musepack, with the ending `.mpc`. This reads files of version 7 and 8.
+//! Musepack, with the ending `.mpc`. This reads files of version 4 to 8.
 //!
 //! ```no_run
 //! let file = std::fs::read("moonforge.mpc")?;
@@ -13,6 +13,8 @@
 mod eight;
 mod frame;
 mod noise;
+mod old;
+mod old_tables;
 mod seven;
 mod tables;
 
@@ -52,8 +54,20 @@ pub struct MpcFile<'a> {
 
 #[derive(Clone, Debug)]
 enum Content<'a> {
-    Seven { data: Vec<u8>, frames: u32 },
-    Eight { data: &'a [u8], frames: u32 },
+    /// Version 4 to 6. The position is the one of the first frame, in bits.
+    Old {
+        data: Vec<u8>,
+        frames: u32,
+        position: usize,
+    },
+    Seven {
+        data: Vec<u8>,
+        frames: u32,
+    },
+    Eight {
+        data: &'a [u8],
+        frames: u32,
+    },
 }
 
 /// Frames that can not be read.
@@ -81,6 +95,11 @@ impl<'a> MpcFile<'a> {
             [b'M', b'P', b'C', b'K', rest @ ..] => {
                 let (header, frames, data) = eight::read_header(rest)?;
                 Ok(Self::with(header, Content::Eight { data, frames }))
+            }
+            _ if old::is_old(file) => {
+                let data = seven::sort_bytes(file);
+                let (header, frames, position) = old::read_header(file, &data)?;
+                Ok(Self::with(header, Content::Old { data, frames, position }))
             }
             _ => Err(DecodeError::Invalid("this is not Musepack")),
         }
@@ -116,6 +135,10 @@ impl<'a> MpcFile<'a> {
     /// is an error at its end.
     pub fn frames(&self) -> impl Iterator<Item = Result<Frame>> + '_ {
         let reader = match &self.content {
+            Content::Old { data, frames, position } => {
+                let reader = seven::Reader::old(data, self.header, *frames, *position);
+                Reader::Seven(Box::new(reader))
+            }
             Content::Seven { data, frames } => {
                 Reader::Seven(Box::new(seven::Reader::new(data, self.header, *frames)))
             }
@@ -138,6 +161,7 @@ impl<'a> MpcFile<'a> {
 }
 
 enum Reader<'a> {
+    /// Older versions too
     Seven(Box<seven::Reader<'a>>),
     Eight(Box<eight::Reader<'a>>),
 }
