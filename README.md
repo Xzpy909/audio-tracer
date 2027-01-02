@@ -23,7 +23,7 @@ These formats work:
 | CD-ROM XA | The sound on CDs of the PlayStation and other consoles with 4 or 8 bits, in files with whole sectors (`.str`, `.xa`), with a choice of its tracks |
 | Files of games | Westwood `.aud`, Sierra `.sol`, Maxis `.xa`, Argonaut `.asf`, Cryo `.apc`, Funcom `.iss`, `.apm` (with `vs12` in the head), High Voltage `.tun`, KVAG, RSD with ADPCM of the IMA, and banks of Cunning Developments |
 | Electronic Arts | The sound of their files and videos with many endings (`.dct`, `.mad`, `.mpc`, `.tgq`, `.tgv`, `.vp6`, `.wve` and others): five kinds of their ADPCM, the ADPCM of the IMA, mu-law and plain samples, and `.cdata` files |
-| Videos of games | The sound of RoQ, Interplay MVE, 4X Movie, Westwood VQA, SMJPEG and THP, with a choice of the tracks where a file can have more |
+| Videos of games | The sound of RoQ, Interplay MVE, 4X Movie, Westwood VQA, SMJPEG, THP, VMD of Sierra and Coktel Vision, GDV of Gremlin, BMV of Discworld II, PAF of Amazing Studio, RL2, SIFF, and of Wing Commander III and the AVI videos after it, with a choice of the tracks where a file can have more |
 | 3DO | SDX2 and CBD2, in AIFF-C files |
 | MACE | The format of old Macintosh computers, 3:1 and 6:1, in AIFF-C files or packets from other containers |
 | DFPWM | Its newer kind (1a) with one channel, in `.dfpwm` and WAV files or packets from other containers |
@@ -149,7 +149,7 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   13.26, and of 23 small files with made-up sound from the original encoder. In about 500 random
   streams it is the same as in FFmpeg, apart from the places below and from some with 24 bits that are
   too loud. These streams came from a generator, as the original encoder was not run for this.
-- The files and videos of games, and CD-ROM XA, are identical in about 65 real files and 90 random ones, apart from the
+- The files and videos of games, and CD-ROM XA, are identical in about 90 real files and 120 random ones, apart from the
   end of some files and the places below. THP: in 2 real files, the samples that each packet has from
   the one before are always the same as those that were decoded.
 - DTS-HD with a loss and DTS 96/24 were compared with the output of the decoder dcadec, in 7 short real files with up
@@ -357,6 +357,8 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   can use an old curve for a channel without sound of its own. The noise in place of quiet parts is
   random there, and here it is the one of Windows. The places in version 1 and for the curve were found
   by comparing the loudness of the bands in real files, as there is no standard.
+- GDV: FFmpeg plays packed sound with one channel as if every second sample was for another one. SIFF: it plays samples
+  with 16 bits as if they had 8. There were no real files for either.
 - DST: a table of chances with only one entry has no numbers in the stream, but FFmpeg reads some. It
   also does not support more than one filter in a channel, and gives other sound for packets that are
   not compressed.
@@ -481,7 +483,10 @@ The decoders are new code. How the formats work was learned from these places:
   files VOC, VAG, SMAF and BRSTM: public descriptions. All were compared with FFmpeg
 - CD-ROM XA: the crate `cdrom-xa`. The other files of games: public descriptions. The changes that the codes of Interplay
   and Sierra stand for were worked out from the output of FFmpeg for made-up packets, and how 4X Movie, Argonaut, Cunning
-  Developments, Electronic Arts, Funcom and others store their sound from the output for real files
+  Developments, Electronic Arts, Funcom and others store their sound from the output for real files.
+  For the videos VMD, GDV, BMV, PAF, RL2, SIFF and those of Origin, there is hardly any public description. How they work
+  was mostly known from FFmpeg and then checked with its output for real and made-up files. The code is new, the source
+  code of FFmpeg was not opened for this, and the tables of VMD and GDV were worked out from its output
 - MACE: there is no public description. How it calculates, with a few fixed numbers, was known from the decoder of FFmpeg
   and then checked with its output. The code is new, and its source code was not opened for this. The two tables were
   worked out from the output of FFmpeg for made-up files

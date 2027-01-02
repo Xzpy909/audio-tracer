@@ -34,7 +34,7 @@ pub(super) struct Decoder {
 }
 
 /// How much a code of a sample with 16 bits changes it.
-fn change(code: u8) -> i32 {
+pub(super) fn change(code: u8) -> i32 {
     let size = i32::from(code & 0x7f);
     let size = match size {
         0..=2 => 8 * size,
