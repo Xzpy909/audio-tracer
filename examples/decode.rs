@@ -7,7 +7,7 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, ilbc, mp1, mp2, mp3,
+    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc, mp1, mp2, mp3,
     musepack, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma, DecodeError,
     Frame,
 };
@@ -47,6 +47,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Nothing in such a file tells what it is.
         _ if input.ends_with(".g722") => {
             g722::G722File::new(&file).frames().for_each(|frame| output.add(frame))
+        }
+        _ if input.ends_with(".g729") => {
+            g729::G729File::new(&file).frames().for_each(|frame| output.add(frame))
         }
         _ if input.ends_with(".gsm") => {
             gsm::GsmFile::new(&file)?.frames().for_each(|frame| output.add(frame))

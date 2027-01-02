@@ -4,9 +4,9 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, gsm, hca, ilbc, lpcm,
-    mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack,
-    wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc,
+    lpcm, mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav,
+    wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -229,6 +229,28 @@ fn decode_speex_pieces(file: &[u8]) -> Results {
     file.chunks(150).map(|packet| decoder.decode(packet)).collect()
 }
 
+fn decode_g729(file: &[u8]) -> Results {
+    g729::G729File::new(file).frames().collect()
+}
+
+/// Packets with their sizes before them. 255 is for a lost one.
+fn decode_g729_pauses(file: &[u8]) -> Results {
+    let mut decoder = g729::Decoder::new();
+    let mut frames = Vec::new();
+    let mut rest = file;
+    while let Some((&size, next)) = rest.split_first() {
+        if size == 255 {
+            rest = next;
+            frames.push(Ok(decoder.conceal()));
+        } else {
+            let (packet, next) = next.split_at(next.len().min(size.into()));
+            rest = next;
+            frames.push(decoder.decode(packet));
+        }
+    }
+    frames
+}
+
 fn decode_ilbc(file: &[u8]) -> Results {
     ilbc::IlbcFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
@@ -340,6 +362,8 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_smacker, data!("random-mono.smk")),
     (decode_amr, data!("tones.amr")),
     (decode_amr, data!("tones.awb")),
+    (decode_g729, data!("random.g729")),
+    (decode_g729_pauses, data!("random-pauses.g729p")),
     (decode_ilbc, data!("random-20.lbc")),
     (decode_ilbc, data!("random-30.lbc")),
     (decode_shorten, data!("random-stereo.shn")),
@@ -473,6 +497,15 @@ fn speex_makes_up_missing_packets() {
     let missing = decoder.conceal();
     assert_eq!(missing.len(), 320);
     assert!(missing.channels()[0].iter().any(|sample| sample.abs() > 1e-4));
+}
+
+#[test]
+fn g729() {
+    check(decode_g729(data!("random.g729")), data!("random.g729.f32"), 0.0);
+    check(decode_g729_pauses(data!("random-pauses.g729p")), data!("random-pauses.g729p.f32"), 0.0);
+    // Nothing else than these sizes is possible
+    assert!(g729::Decoder::new().decode(&[0; 5]).is_err());
+    assert_eq!(g729::Decoder::new().decode(&[0; 22]).unwrap().len(), 240);
 }
 
 #[test]

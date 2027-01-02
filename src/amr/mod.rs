@@ -14,7 +14,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-mod fixed;
+pub(crate) mod fixed;
 mod narrow;
 mod pause;
 mod wide;
@@ -22,6 +22,7 @@ mod wide;
 use crate::bits::BitReader;
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
+pub(crate) use narrow::{filter, synthesize};
 
 /// The two kinds of AMR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
