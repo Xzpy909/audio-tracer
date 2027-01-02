@@ -4,9 +4,9 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc,
-    lc3, lpcm, mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis,
-    wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, g7231, g728, g729, gsm,
+    hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta,
+    vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -229,6 +229,27 @@ fn decode_speex_pieces(file: &[u8]) -> Results {
     file.chunks(150).map(|packet| decoder.decode(packet)).collect()
 }
 
+fn decode_g728(file: &[u8]) -> Results {
+    let mut decoder = g728::Decoder::new();
+    file.chunks(25).map(|packet| decoder.decode(packet)).collect()
+}
+
+/// The size of each packet is in its first bits.
+fn decode_g7231(mut file: &[u8]) -> Results {
+    let mut decoder = g7231::Decoder::new();
+    let mut frames = Vec::new();
+    while let Some(first) = file.first() {
+        let size = [24, 20, 4, 1][usize::from(first & 3)].min(file.len());
+        let (packet, rest) = file.split_at(size);
+        frames.push(decoder.decode(packet));
+        if frames.last().is_some_and(|frame| frame.is_err()) {
+            decoder.conceal();
+        }
+        file = rest;
+    }
+    frames
+}
+
 fn decode_g729(file: &[u8]) -> Results {
     g729::G729File::new(file).frames().collect()
 }
@@ -366,6 +387,9 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_smacker, data!("random-mono.smk")),
     (decode_amr, data!("tones.amr")),
     (decode_amr, data!("tones.awb")),
+    (decode_g728, data!("random.g728")),
+    (decode_g7231, data!("random.g7231")),
+    (decode_g7231, data!("random-pauses.g7231")),
     (decode_g729, data!("random.g729")),
     (decode_g729_pauses, data!("random-pauses.g729p")),
     (decode_ilbc, data!("random-20.lbc")),
@@ -511,6 +535,66 @@ fn speex_makes_up_missing_packets() {
     let missing = decoder.conceal();
     assert_eq!(missing.len(), 320);
     assert!(missing.channels()[0].iter().any(|sample| sample.abs() > 1e-4));
+}
+
+/// A WAV file with one channel, 8000 Hz and packets of this size.
+fn telephone_wav(code: u16, block: u16, data: &[u8]) -> Vec<u8> {
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x12\0\0\0".to_vec();
+    file.extend(code.to_le_bytes());
+    file.extend([1, 0, 0x40, 0x1f, 0, 0, 0, 0, 0, 0]);
+    file.extend(block.to_le_bytes());
+    file.extend([0; 4]);
+    file.extend(b"data");
+    file.extend((data.len() as u32).to_le_bytes());
+    file.extend(data);
+    file
+}
+
+fn interleaved(frames: Results) -> Vec<f32> {
+    frames.into_iter().flat_map(|frame| frame.unwrap().to_interleaved()).collect()
+}
+
+#[test]
+fn g728() {
+    let file = data!("random.g728");
+    check(decode_g728(file), data!("random.g728.f32"), 1e-5);
+    let wav = telephone_wav(0x41, 5, file);
+    assert!(interleaved(decode_wav(&wav)) == interleaved(decode_g728(file)));
+
+    let mut decoder = g728::Decoder::new();
+    assert!(decoder.decode(&[0; 4]).is_err());
+    decoder.decode(file).unwrap();
+    // A lost packet goes on, and a long break gets silent
+    let loudest = |frame: Frame| frame.channels()[0].iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    assert!(loudest(decoder.conceal(5)) > 0.0);
+    (0..100).for_each(|_| drop(decoder.conceal(5)));
+    assert!(loudest(decoder.conceal(5)) < 0.01);
+}
+
+#[test]
+fn g7231() {
+    let file = data!("random.g7231");
+    check(decode_g7231(file), data!("random.g7231.f32"), 0.005);
+    check(decode_g7231(data!("random-pauses.g7231")), data!("random-pauses.g7231.f32"), 0.015);
+
+    // All packets have the same size in WAV files. The first 10 have 24 bytes, and then 20
+    let whole = interleaved(decode_g7231(file));
+    let wav = telephone_wav(0x42, 24, &file[..240]);
+    assert!(interleaved(decode_wav(&wav)) == whole[..2400]);
+    let small = &file[240..440];
+    let wav = telephone_wav(0x42, 20, small);
+    assert!(interleaved(decode_wav(&wav)) == interleaved(decode_g7231(small)));
+
+    let mut decoder = g7231::Decoder::new();
+    assert!(decoder.decode(&[0; 23]).is_err());
+    assert!(decoder.decode(&[0xff; 24]).is_ok());
+    let frame = g7231::Decoder::new().decode(file).unwrap();
+    assert_eq!(frame.to_interleaved(), whole);
+    decoder.decode(file).unwrap();
+    // It gets silent when more than three packets are lost
+    assert!(decoder.conceal().channels()[0].iter().any(|&sample| sample != 0.0));
+    (0..10).for_each(|_| drop(decoder.conceal()));
+    assert!(decoder.conceal().channels()[0].iter().all(|sample| sample.abs() < 0.001));
 }
 
 #[test]

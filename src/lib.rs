@@ -15,7 +15,7 @@
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
 //! - [`g722`] and [`gsm`] for these formats of telephones
-//! - [`g729`] for G.729, a format for calls
+//! - [`g7231`], [`g728`] and [`g729`] for these formats of calls
 //! - [`ilbc`] for iLBC, a format for calls over the internet
 //! - [`lc3`] for LC3, the sound of Bluetooth LE Audio, and LC3plus
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs
@@ -64,6 +64,8 @@ pub mod caf;
 pub mod dsd;
 pub mod dts;
 pub mod g722;
+pub mod g7231;
+pub mod g728;
 pub mod g729;
 pub mod gsm;
 pub mod hca;
