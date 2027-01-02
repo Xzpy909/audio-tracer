@@ -24,7 +24,12 @@ pub(super) struct Decoder {
 /// Factors for the last two samples, in steps of 1/256.
 pub(super) const FACTORS: [[i32; 2]; 4] = [[0, 0], [240, 0], [460, -208], [392, -220]];
 
-/// Decodes a code that is shifted to the highest bits.
+/// Turns a code into a number with a sign and 24 bits.
+pub(super) fn change(code: u8, shift: u8) -> i32 {
+    (i32::from(code) << 28) >> (shift + 8)
+}
+
+/// Adds a change to what the last samples make likely.
 pub(super) fn next(last: &mut [i32; 2], change: i32, [a, b]: [i32; 2]) -> i32 {
     let sample = limit((change + last[0] * a + last[1] * b + 128) >> 8);
     *last = [sample, last[0]];
@@ -42,9 +47,7 @@ impl Decoder {
                 let shift = heads[i] & 15;
                 for byte in codes.iter().skip(i).step_by(count) {
                     for code in [byte >> 4, byte & 15] {
-                        // The code becomes a number with a sign and 24 bits
-                        let change = (i32::from(code) << 28) >> (shift + 8);
-                        output.push(next(last, change, factors));
+                        output.push(next(last, change(code, shift), factors));
                     }
                 }
             }

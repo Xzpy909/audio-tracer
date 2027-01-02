@@ -500,6 +500,14 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_game, data!("random-dtk.adp")),
     (decode_game, data!("random-stereo.bnk")),
     (decode_game, data!("random-stereo.vqa")),
+    (decode_game, data!("random-old.dct")),
+    (decode_game, data!("random-blocks.mad")),
+    (decode_game, data!("random-blocks.vp6")),
+    (decode_game, data!("random-split.mad")),
+    (decode_game, data!("random-eacs.tgv")),
+    (decode_game, data!("random-mulaw.tgq")),
+    (decode_game, data!("random-sead.tgv")),
+    (decode_game, data!("random-stereo.cdata")),
     (decode_brstm, data!("random-stereo.bcstm")),
     (decode_brstm, data!("random-stereo.bfstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
@@ -1899,6 +1907,14 @@ fn sound_of_games() {
     check(decode_game(data!("random-dtk.adp")), data!("random-dtk.adp.f32"), 0.0);
     check(decode_game(data!("random-stereo.bnk")), data!("random-stereo.bnk.f32"), 0.0);
     check(decode_game(data!("random-stereo.vqa")), data!("random-stereo.vqa.f32"), 0.0);
+    check(decode_game(data!("random-old.dct")), data!("random-old.dct.f32"), 0.0);
+    check(decode_game(data!("random-blocks.mad")), data!("random-blocks.mad.f32"), 0.0);
+    check(decode_game(data!("random-blocks.vp6")), data!("random-blocks.vp6.f32"), 0.0);
+    check(decode_game(data!("random-split.mad")), data!("random-split.mad.f32"), 0.0);
+    check(decode_game(data!("random-eacs.tgv")), data!("random-eacs.tgv.f32"), 0.0);
+    check(decode_game(data!("random-mulaw.tgq")), data!("random-mulaw.tgq.f32"), 0.0);
+    check(decode_game(data!("random-sead.tgv")), data!("random-sead.tgv.f32"), 0.0);
+    check(decode_game(data!("random-stereo.cdata")), data!("random-stereo.cdata.f32"), 0.0);
 
     let file = data!("random-tracks.str");
     let (first, second) = (GameFile::new(file).unwrap(), GameFile::with_track(file, 1).unwrap());

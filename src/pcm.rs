@@ -368,7 +368,7 @@ fn finite(sample: f32) -> f32 {
     }
 }
 
-fn mu_law(code: u8) -> i16 {
+pub(crate) fn mu_law(code: u8) -> i16 {
     let code = !code;
     let size = ((i16::from(code & 15) << 3 | 0x84) << (code >> 4 & 7)) - 0x84;
     if code & 0x80 != 0 {

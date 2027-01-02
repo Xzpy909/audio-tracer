@@ -16,6 +16,7 @@
 mod argonaut;
 mod cd_xa;
 mod cunning;
+mod ea;
 mod ima;
 mod interplay;
 mod maxis;
@@ -50,6 +51,11 @@ pub enum Kind {
     Cunning,
     /// DTK: sound that the GameCube plays from its discs. It ends with `.adp`.
     Dtk,
+    /// Files and videos of Electronic Arts, with many endings such as `.asf`, `.dct`, `.mad`, `.tgq`, `.tgv`,
+    /// `.vp6` and `.wve`.
+    Ea,
+    /// Sound of newer games of Electronic Arts, which ends with `.cdata`.
+    EaCdata,
     /// 4X Movie, which ends with `.4xm` or `.4xa`.
     FourX,
     /// Sound of Funcom games, which ends with `.iss`.
@@ -108,6 +114,7 @@ enum Decoder {
     Argonaut(argonaut::Decoder),
     CdXa(cd_xa::Decoder),
     Cunning(cunning::Decoder),
+    Ea(ea::Decoder),
     Ima(ima::Decoder),
     Interplay(interplay::Decoder),
     Maxis(maxis::Decoder),
@@ -146,6 +153,8 @@ impl<'a> GameFile<'a> {
             Kind::Cryo => one(ima::read_apc(file)),
             Kind::Cunning => cunning::read(file, track),
             Kind::Dtk => one(nintendo::read_dtk(file)),
+            Kind::Ea => one(ea::read(file)),
+            Kind::EaCdata => one(ea::read_cdata(file)),
             Kind::FourX => ima::read_4xm(file, track),
             Kind::Funcom => one(ima::read_iss(file)),
             Kind::Interplay => interplay::read(file, track),
@@ -201,6 +210,7 @@ impl<'a> GameFile<'a> {
                 Decoder::Argonaut(decoder) => decoder.decode(packet),
                 Decoder::CdXa(decoder) => decoder.decode(packet),
                 Decoder::Cunning(decoder) => decoder.decode(packet),
+                Decoder::Ea(decoder) => decoder.decode(packet),
                 Decoder::Ima(decoder) => decoder.decode(packet),
                 Decoder::Interplay(decoder) => decoder.decode(packet),
                 Decoder::Maxis(decoder) => decoder.decode(packet),
@@ -234,6 +244,7 @@ impl Kind {
             [b'S', b'T', b'R', b'M', ..] if file.get(64..68) == Some(b"BLCK") => Kind::Ast,
             [b'K', b'V', b'A', b'G', ..] => Kind::Kvag,
             [b'R', b'S', b'D', b'2'..=b'6', ..] => Kind::Radical,
+            _ if ea::is_ea(file) => Kind::Ea,
             _ if file.starts_with(b"CRYO_APC") => Kind::Cryo,
             _ if file.starts_with(b"IMA_ADPCM_Sound") => Kind::Funcom,
             _ if file.starts_with(b"\0\nSMJPEG") => Kind::Smjpeg,
@@ -244,6 +255,7 @@ impl Kind {
             [0x0d | 0x8d, 11 | 12, b'S', b'O', b'L', 0, ..] => Kind::Sierra,
             [b'T', b'H', b'P', 0, ..] => Kind::Thp,
             _ if file.get(16..20) == Some(&[0xaf, 0xde, 0, 0]) => Kind::Westwood,
+            _ if ea::is_cdata(file) => Kind::EaCdata,
             _ if cunning::is_bank(file) => Kind::Cunning,
             _ if nintendo::is_dtk(file) => Kind::Dtk,
             _ => return None,

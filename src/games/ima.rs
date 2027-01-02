@@ -5,7 +5,7 @@ use crate::adpcm::STEPS;
 use crate::error::{DecodeError, Result};
 
 /// What the first sample and the first step of a channel are.
-type Start = (i32, usize);
+pub(super) type Start = (i32, usize);
 
 fn sound<'a>(sample_rate: usize, packets: Vec<&'a [u8]>, decoder: Decoder) -> Result<Sound<'a>> {
     let channels = decoder.states.len();
@@ -235,7 +235,7 @@ pub(super) struct State {
 }
 
 impl State {
-    fn new((last, step): Start) -> Result<Self> {
+    pub fn new((last, step): Start) -> Result<Self> {
         if step < STEPS.len() {
             Ok(State { last, step })
         } else {

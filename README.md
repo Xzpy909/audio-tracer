@@ -22,6 +22,7 @@ These formats work:
 | GameCube, Wii, 3DS, Wii U | Their ADPCM and plain samples in `.brstm`, `.bcstm` and `.bfstm` files, and packets from other containers. AST files, and DTK (`.adp`) |
 | CD-ROM XA | The sound on CDs of the PlayStation and other consoles with 4 or 8 bits, in files with whole sectors (`.str`, `.xa`), with a choice of its tracks |
 | Files of games | Westwood `.aud`, Sierra `.sol`, Maxis `.xa`, Argonaut `.asf`, Cryo `.apc`, Funcom `.iss`, `.apm` (with `vs12` in the head), High Voltage `.tun`, KVAG, RSD with ADPCM of the IMA, and banks of Cunning Developments |
+| Electronic Arts | The sound of their files and videos with many endings (`.dct`, `.mad`, `.mpc`, `.tgq`, `.tgv`, `.vp6`, `.wve` and others): five kinds of their ADPCM, the ADPCM of the IMA, mu-law and plain samples, and `.cdata` files |
 | Videos of games | The sound of RoQ, Interplay MVE, 4X Movie, Westwood VQA, SMJPEG and THP, with a choice of the tracks where a file can have more |
 | 3DO | SDX2 and CBD2, in AIFF-C files |
 | G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
@@ -134,7 +135,7 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
   13.26, and of 23 small files with made-up sound from the original encoder. In about 500 random
   streams it is the same as in FFmpeg, apart from the places below and from some with 24 bits that are
   too loud. These streams came from a generator, as the original encoder was not run for this.
-- The files and videos of games, and CD-ROM XA, are identical in about 50 real files and 80 random ones, apart from the
+- The files and videos of games, and CD-ROM XA, are identical in about 65 real files and 90 random ones, apart from the
   end of some files and the places below. THP: in 2 real files, the samples that each packet has from
   the one before are always the same as those that were decoded.
 - DTS-HD with a loss and DTS 96/24 were compared with the output of the decoder dcadec, in 7 short real files with up
@@ -199,6 +200,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - LC3plus with error protection, and with lower sample rates than the sound was stored with.
 - The older ATRAC formats: ATRAC1, ATRAC3 and ATRAC3+.
 - 4X movies with a second kind of ADPCM, which has 2 bits for a sample. RSD files with other sound than ADPCM of the IMA.
+- Files of Electronic Arts with MP3 or with the ADPCM of the PlayStation.
 - AUD files with the older kind of sound and two channels. Interplay videos with packed samples of 8 bits.
 - AHX, which is another format in `.adx` files, and ADX that is encrypted.
 - `.acb` and `.awb` files, which hold many HCA files, and HCA packets with different sizes.
@@ -233,6 +235,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   which speakers they are for, so this decoder uses the usual ones for their number.
 - There were no real files for G.728 and G.729.
 - There were no real files for the ADPCM of the Sound Blaster, the PlayStation, the GameCube, the 3DO and Flash.
+- Electronic Arts: `.cdata` files with four channels, and others with more than two. There were no real files.
 - There were no real files with two channels for Funcom and VQA, and none for AST with plain samples.
 - There were no real files for CD-ROM XA with 8 bits, and no other program that plays it.
 - There were no real files for iLBC. How lost packets are made up was not compared with another program.
@@ -281,6 +284,10 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
 - ADPCM of the IMA in files of Westwood, Cryo, Funcom and Radical: FFmpeg rounds only the sum here too. In the real files,
   the sound then slowly moves away from the middle, and with the right rounding it does not. The packets of Radical say
   which sample they start from, and it is always the last one that was decoded here.
+- Electronic Arts: the videos that start with `SEAD` are only an eighth as loud in FFmpeg, and the ADPCM of the IMA rounds
+  in another way, as above. The oldest kind of their own ADPCM rounds down, but FFmpeg to the nearest sample. Each packet says
+  which samples it starts from, and these are always the last ones that were decoded here. In the newer kinds, FFmpeg leaves
+  out some samples at the end, so that there are fewer than the file says.
 - Funcom: FFmpeg leaves out the first sample of each packet. With it, the file has as many as it says.
 - BRSTM with plain samples: FFmpeg loses some samples at the end.
 - G.726: FFmpeg rounds the size of the steps in another way. With 40 kbit/s, it also forgets twice as fast
@@ -442,7 +449,7 @@ The decoders are new code. How the formats work was learned from these places:
   files VOC, VAG, SMAF and BRSTM: public descriptions. All were compared with FFmpeg
 - CD-ROM XA: the crate `cdrom-xa`. The other files of games: public descriptions. The changes that the codes of Interplay
   and Sierra stand for were worked out from the output of FFmpeg for made-up packets, and how 4X Movie, Argonaut, Cunning
-  Developments, Funcom and others store their sound from the output for real files
+  Developments, Electronic Arts, Funcom and others store their sound from the output for real files
 - G.722: ITU-T G.722, by way of the crate `oxideav-g722`
 - G.726: ITU-T G.726, compared with the crate `oxideav-adpcm`
 - GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file
