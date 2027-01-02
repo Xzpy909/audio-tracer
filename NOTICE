@@ -49,3 +49,8 @@ Portions are derived from the following 3GPP standards:
   file under the standard license terms listed above has been obtained from the copyright
   holder."
 Project: https://github.com/jj2218/amr-rs
+
+src/lc3 is based on liblc3, which is licensed under the Apache License, Version 2.0. The code was written
+anew in another form, and so was the form of the tables.
+Copyright 2022 Google LLC
+Project: https://github.com/google/liblc3

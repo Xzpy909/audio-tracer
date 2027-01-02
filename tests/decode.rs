@@ -5,8 +5,8 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
     ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc,
-    lpcm, mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav,
-    wavpack, wma, DecodeError, Frame, Speaker,
+    lc3, lpcm, mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta, vorbis,
+    wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -251,6 +251,10 @@ fn decode_g729_pauses(file: &[u8]) -> Results {
     frames
 }
 
+fn decode_lc3(file: &[u8]) -> Results {
+    lc3::Lc3File::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 fn decode_ilbc(file: &[u8]) -> Results {
     ilbc::IlbcFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
@@ -366,6 +370,12 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_g729_pauses, data!("random-pauses.g729p")),
     (decode_ilbc, data!("random-20.lbc")),
     (decode_ilbc, data!("random-30.lbc")),
+    (decode_lc3, data!("tones-2.5ms.lc3")),
+    (decode_lc3, data!("tones-5ms.lc3")),
+    (decode_lc3, data!("tones-7.5ms.lc3")),
+    (decode_lc3, data!("tones-10ms.lc3")),
+    (decode_lc3, data!("tones-wide.lc3")),
+    (decode_lc3, data!("tones-high.lc3")),
     (decode_shorten, data!("random-stereo.shn")),
     (decode_shorten, data!("random-mono.shn")),
 ];
@@ -512,6 +522,19 @@ fn g729() {
 fn ilbc() {
     check(decode_ilbc(data!("random-20.lbc")), data!("random-20.lbc.f32"), 1e-5);
     check(decode_ilbc(data!("random-30.lbc")), data!("random-30.lbc.f32"), 1e-5);
+}
+
+#[test]
+fn lc3() {
+    // liblc3 calculates some powers less exactly
+    check(decode_lc3(data!("tones-2.5ms.lc3")), data!("tones-2.5ms.lc3.f32"), 1e-4);
+    check(decode_lc3(data!("tones-5ms.lc3")), data!("tones-5ms.lc3.f32"), 1e-4);
+    check(decode_lc3(data!("tones-7.5ms.lc3")), data!("tones-7.5ms.lc3.f32"), 1e-4);
+    check(decode_lc3(data!("tones-10ms.lc3")), data!("tones-10ms.lc3.f32"), 1e-4);
+    check(decode_lc3(data!("tones-wide.lc3")), data!("tones-wide.lc3.f32"), 1e-4);
+    check(decode_lc3(data!("tones-high.lc3")), data!("tones-high.lc3.f32"), 1e-4);
+    // Packets with 7.5 milliseconds can not have a high resolution
+    assert!(lc3::Decoder::new(lc3::Length::Ms7_5, 48000, true, 1).is_err());
 }
 
 #[test]
