@@ -15,7 +15,7 @@ use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
 use crate::labels;
 use crate::pcm::{Encoding, Format, PcmFile};
-use crate::{adpcm, g722, gsm};
+use crate::{adpcm, g722, gsm, mace};
 use std::ops::Deref;
 
 /// An AIFF file in memory. All that it can do is in [`PcmFile`].
@@ -93,6 +93,11 @@ impl<'a> AiffFile<'a> {
                 let decoder = adpcm::Decoder::new(format, sample_rate, &speakers)?;
                 Ok(AiffFile(PcmFile::with_blocks(decoder, data, None)))
             }
+            Stored::Mace(kind) => {
+                let decoder = mace::Decoder::new(kind, sample_rate, &speakers)?;
+                let data = cut(decoder.block());
+                Ok(AiffFile(PcmFile::with_blocks(decoder, data, None)))
+            }
             Stored::Gsm => {
                 one_channel()?;
                 let decoder = gsm::Decoder::new(gsm::Packing::Usual, sample_rate);
@@ -120,6 +125,7 @@ enum Stored {
     Ima,
     /// The two kinds of the 3DO.
     Power(adpcm::Format),
+    Mace(mace::Kind),
     Gsm,
     G722,
     G726,
@@ -174,6 +180,8 @@ impl Common {
             b"ima4" => return common(Stored::Ima),
             b"SDX2" => return common(Stored::Power(adpcm::Format::Sdx2)),
             b"CBD2" => return common(Stored::Power(adpcm::Format::Cbd2)),
+            b"MAC3" => return common(Stored::Mace(mace::Kind::Three)),
+            b"MAC6" => return common(Stored::Mace(mace::Kind::Six)),
             b"GSM " | b"agsm" => return common(Stored::Gsm),
             b"G722" => return common(Stored::G722),
             b"G726" => return common(Stored::G726),

@@ -13,6 +13,7 @@
 //! - [`bink`] and [`smacker`] for the sound of these videos in games
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
 //! - [`cook`] for Cook, a format of RealAudio, and [`real`] for the files
+//! - [`dfpwm`] for DFPWM, which has one bit for each sample
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
 //! - [`g722`] and [`gsm`] for these formats of telephones
@@ -22,10 +23,12 @@
 //! - [`lc3`] for LC3, the sound of Bluetooth LE Audio, and LC3plus
 //! - [`lpcm`] for the samples without compression in DVDs and Blu-ray discs, and [`aob`] for the files of
 //!   DVD-Audio
+//! - [`mace`] for MACE, a format of old Macintosh computers, in AIFF-C files
 //! - [`mp1`] for MP1, also known as MPEG audio layer I
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
 //! - [`mp3`] for MP3, also known as MPEG audio layer III
 //! - [`musepack`] for Musepack
+//! - [`s302m`] for the samples without compression in streams of television studios
 //! - [`sbc`] for SBC, the sound of Bluetooth headphones
 //! - [`shorten`] for Shorten
 //! - [`speex`] for Speex, a format for voices from before Opus
@@ -68,6 +71,7 @@ pub mod bink;
 pub mod brstm;
 pub mod caf;
 pub mod cook;
+pub mod dfpwm;
 pub mod dsd;
 pub mod dts;
 pub mod g722;
@@ -80,6 +84,7 @@ pub mod hca;
 pub mod ilbc;
 pub mod lc3;
 pub mod lpcm;
+pub mod mace;
 pub mod mp1;
 pub mod mp2;
 pub mod mp3;
@@ -88,6 +93,7 @@ pub mod objects;
 pub mod ogg;
 pub mod pcm;
 pub mod real;
+pub mod s302m;
 pub mod sbc;
 pub mod shorten;
 pub mod smacker;

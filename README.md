@@ -25,6 +25,8 @@ These formats work:
 | Electronic Arts | The sound of their files and videos with many endings (`.dct`, `.mad`, `.mpc`, `.tgq`, `.tgv`, `.vp6`, `.wve` and others): five kinds of their ADPCM, the ADPCM of the IMA, mu-law and plain samples, and `.cdata` files |
 | Videos of games | The sound of RoQ, Interplay MVE, 4X Movie, Westwood VQA, SMJPEG and THP, with a choice of the tracks where a file can have more |
 | 3DO | SDX2 and CBD2, in AIFF-C files |
+| MACE | The format of old Macintosh computers, 3:1 and 6:1, in AIFF-C files or packets from other containers |
+| DFPWM | Its newer kind (1a) with one channel, in `.dfpwm` and WAV files or packets from other containers |
 | G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
 | G.726 | With 16 to 40 kbit/s and one channel, also as G.721 and G.723 in AU files, and in WAV and AIFF files |
 | GSM | Full Rate (06.10), in `.gsm` and AIFF files, and both kinds of Microsoft in WAV and W64 files |
@@ -45,6 +47,7 @@ These formats work:
 | RealAudio | In `.ra`, `.rm` and `.rmvb` files: Cook, also known as G2, with up to 5.1 channels, and AC-3. For other formats, it gives the packets |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
+| SMPTE 302M | The samples without compression in packets of television studios, with 2 to 8 channels and 16, 20 or 24 bits |
 | DVD-Audio | Its `.aob` files, with MLP or samples without compression, up to 5.1 channels and 192 kHz |
 | AC-3 | Up to 5.1 channels |
 | E-AC-3 | Up to 7.1 channels. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
@@ -78,6 +81,10 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - The kinds of Yamaha, Creative, Duck, Flash and the 3DO are identical, in random files, and in 1 to 2 real ones for
   the first three. OKI, the Sound Blaster, 8SVX, the PlayStation and the GameCube are also identical, apart from the
   places below.
+- MACE has the same upper 8 bits in each sample, in 4 real files and 36 random ones. FFmpeg and QuickTime do not give the
+  lower ones. For 3:1, FFmpeg gives the same as QuickTime in another real file, and for 6:1 apart from a few last bits.
+- DFPWM is identical, in 4 files. SMPTE 302M is identical in files from the encoder of FFmpeg with all numbers of channels
+  and sizes of samples.
 - G.722 is identical, in 3 real files and a random one.
 - G.726 is identical to the crate `oxideav-adpcm`, which follows the standard, in 1200 random streams with
   all four bitrates. FFmpeg and libsndfile are different, see below.
@@ -198,6 +205,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - AMR-WB+, AMR files with more than one channel, and the packets for pauses in which AMR has the noise of
   other formats.
 - LC3plus with error protection, and with lower sample rates than the sound was stored with.
+- SMPTE 302M with compressed data in place of samples, such as Dolby E, which gives an error. DFPWM with more than one
+  channel.
 - The older ATRAC formats: ATRAC1, ATRAC3 and ATRAC3+.
 - 4X movies with a second kind of ADPCM, which has 2 bits for a sample. RSD files with other sound than ADPCM of the IMA.
 - Files of Electronic Arts with MP3 or with the ADPCM of the PlayStation.
@@ -233,7 +242,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - LPCM of DVD-Audio with more than two channels, or with 20 bits: there were no real files.
 - LPCM with more than two channels was only tested with random packets. The packets of a DVD do not say
   which speakers they are for, so this decoder uses the usual ones for their number.
-- There were no real files for G.728 and G.729.
+- There were no real files for G.728, G.729 and DFPWM, and none with samples for SMPTE 302M.
 - There were no real files for the ADPCM of the Sound Blaster, the PlayStation, the GameCube, the 3DO and Flash.
 - Electronic Arts: `.cdata` files with four channels, and others with more than two. There were no real files.
 - There were no real files with two channels for Funcom and VQA, and none for AST with plain samples.
@@ -356,7 +365,7 @@ AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrRead
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
-`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
+`aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
 `games::GameFile`, `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
@@ -399,8 +408,9 @@ for packet in TrueHdReader::new(&file) {
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
-`adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `cook::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
-`lpcm::DvdDecoder`, `lpcm::DvdAudioDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
+`adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `cook::Decoder`, `dfpwm::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `mace::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
+`lpcm::DvdDecoder`, `lpcm::DvdAudioDecoder` and `lpcm::decode_blu_ray` are for the packets of discs, and `s302m::decode` for
+those of SMPTE 302M.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
 A `f32` has room for all of a sample with up to 24 bits. Samples with 32 bits are rounded.
@@ -450,6 +460,10 @@ The decoders are new code. How the formats work was learned from these places:
 - CD-ROM XA: the crate `cdrom-xa`. The other files of games: public descriptions. The changes that the codes of Interplay
   and Sierra stand for were worked out from the output of FFmpeg for made-up packets, and how 4X Movie, Argonaut, Cunning
   Developments, Electronic Arts, Funcom and others store their sound from the output for real files
+- MACE: there is no public description. How it calculates, with a few fixed numbers, was known from the decoder of FFmpeg
+  and then checked with its output. The code is new, and its source code was not opened for this. The two tables were
+  worked out from the output of FFmpeg for made-up files
+- DFPWM: its public description. SMPTE 302M: public descriptions. Both were compared with FFmpeg
 - G.722: ITU-T G.722, by way of the crate `oxideav-g722`
 - G.726: ITU-T G.726, compared with the crate `oxideav-adpcm`
 - GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file
