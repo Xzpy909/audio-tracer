@@ -27,3 +27,21 @@ src/ac3/objects.rs, src/ac3/filter_bank.rs and the tables in src/ac3/object_tabl
 OpenJOC, which is licensed under the Apache License, Version 2.0, and has the tables from the data of
 ETSI TS 103 420. The code was written anew, and the form of the tables was changed.
 Project: https://github.com/chyinan/OpenJOC
+
+src/amr is based on the crates amr-nb and amr-wb, which are licensed under the Apache License,
+Version 2.0. The code was written anew in another form, and so was the form of the tables. The notices of these crates
+say:
+
+Rust ports of the AMR codecs from opencore-amr 0.1.6.
+This product includes software derived from opencore-amr
+(https://sourceforge.net/projects/opencore-amr/):
+  Copyright (C) 1998-2009 PacketVideo
+  Licensed under the Apache License, Version 2.0.
+Portions are derived from the following 3GPP standards:
+  3GPP TS 26.073, ANSI-C code for the Adaptive Multi-Rate (AMR) speech codec
+  3GPP TS 26.173, ANSI-C code for the Adaptive Multi-Rate - Wideband (AMR-WB) speech codec
+  (C) 3GPP Organizational Partners (ARIB, ATIS, CCSA, ETSI, TTA, TTC)
+  As stated in the opencore-amr sources: "Permission to distribute, modify and use this
+  file under the standard license terms listed above has been obtained from the copyright
+  holder."
+Project: https://github.com/jj2218/amr-rs

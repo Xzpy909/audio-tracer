@@ -18,6 +18,8 @@ These formats work:
 | G.722 | With 48 to 64 kbit/s, in `.g722`, WAV and AIFF files |
 | G.726 | With 16 to 40 kbit/s and one channel, also as G.721 and G.723 in AU files, and in WAV and AIFF files |
 | GSM | Full Rate (06.10), in `.gsm` and AIFF files, and both kinds of Microsoft in WAV and W64 files |
+| AMR | The sound of calls on mobile phones, with all eight bitrates, in `.amr` files or packets from other containers |
+| AMR-WB | The same with wider sound, also known as G.722.2, with all nine bitrates, in `.awb` files or packets from other containers |
 | SBC | The sound of Bluetooth headphones, with one or two channels, and its kind for calls (mSBC) |
 | ADX | The older format of CRI for games, in `.adx` files and packets from `.sfd` videos |
 | HCA | The newer format of CRI for games, in `.hca` files with up to 16 channels, also encrypted |
@@ -60,6 +62,9 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - GSM is identical to the library libgsm, in 6 real files and random ones. FFmpeg gives the same unless the
   sound is far too loud. The kind of MSN Messenger is identical to FFmpeg, in one real file and one made of
   tones.
+- AMR and AMR-WB are identical to the crates `amr-nb` and `amr-wb`, which are ports of the decoders in
+  Android: in 13 real files with one and 10 with the other, and in about 430 made-up ones with pauses, lost
+  packets and noise. FFmpeg calculates with floating point and is 20 to 35 dB away, see below.
 - SBC differs by up to 5 steps of 16 bits, and by one on average, in files from the encoder of FFmpeg and in
   64 random streams with all settings. FFmpeg calculates with 16 bits there, and this decoder more exactly.
 - ADX is identical, in the sound of 3 real videos and in files from the encoder of FFmpeg.
@@ -112,7 +117,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
 ALAC and Shorten, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX and the formats of telephones take 1 millisecond or less, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -136,6 +141,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - WavPack before version 4, and TTA with floating point samples.
 - ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
   more than one.
+- AMR-WB+, AMR files with more than one channel, and the packets for pauses in which AMR has the noise of
+  other formats.
 - AHX, which is another format in `.adx` files, and ADX that is encrypted.
 - `.acb` and `.awb` files, which hold many HCA files, and HCA packets with different sizes.
 - Bink in `.binka` files. Those of newer games have a second kind of Bink sound, which has no public
@@ -197,6 +204,9 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   as the standard says. Both make sounds a bit different. libsndfile leaves out a rounding on purpose.
 - G.721 in WAV files has the first sample in the lowest bits, as libsndfile writes and reads it. FFmpeg
   expects it in the highest, which makes noise of the only real file.
+- AMR: FFmpeg leaves out the packets without sound that a pause has, so that its output is shorter. This
+  decoder makes the quiet noise that belongs there. In damaged or lost packets, it repeats the sound before
+  as the standard describes.
 - HCA: in the upper lines that two channels share, FFmpeg turns the second channel upside down, so that
   sounds in the middle are at both sides. It makes the whole sound upside down too, which can not be heard.
   It does not know version 3.
@@ -240,7 +250,7 @@ for packet in Ac3Reader::new(&file) {
 }
 ```
 
-DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `dts::DtsReader`, `mp1::Mp1Reader`,
+AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
 `vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
@@ -334,6 +344,7 @@ The decoders are new code. How the formats work was learned from these places:
 - G.722: ITU-T G.722, by way of the crate `oxideav-g722`
 - G.726: ITU-T G.726, compared with the crate `oxideav-adpcm`
 - GSM: ETSI GSM 06.10. How MSN Messenger packs it was worked out from the output of FFmpeg for a real file
+- AMR and AMR-WB: 3GPP TS 26.073 and TS 26.173, by way of the crates `amr-nb` and `amr-wb`
 - SBC: the A2DP specification of Bluetooth, by way of the crate `mini_sbc`
 - ADX: public descriptions, compared with FFmpeg
 - HCA: the crate `cridecoder`. There is no description by CRI
@@ -345,7 +356,8 @@ The decoders are new code. How the formats work was learned from these places:
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
 from the crate `oxideav-musepack`, and those in `src/g722.rs` from `oxideav-g722`. Those in `src/hca/tables.rs` are from
-the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`. The two
+the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`, and
+those in `src/amr` are from the crates `amr-nb` and `amr-wb`. The two
 tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
 
 MP3 comes from mp3-tracer, which has the same license. The values of its codes were taken from minimp3,
@@ -386,4 +398,4 @@ Some parts and test files are an exception:
 - The one for noise in `src/truehd/matrix.rs` is licensed under the
   [Apache License, Version 2.0](LICENSE-APACHE) only. So are `src/objects/metadata.rs`,
   `src/objects/renderer.rs`, `src/ac3/objects.rs`, `src/ac3/filter_bank.rs` and
-  `src/ac3/object_tables.rs`. See [NOTICE](NOTICE).
+  `src/ac3/object_tables.rs`, and everything in `src/amr`. See [NOTICE](NOTICE).
