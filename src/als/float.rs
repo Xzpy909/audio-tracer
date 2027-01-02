@@ -145,6 +145,9 @@ impl Words {
                 self.is_full = true;
             } else if code == (1 << self.size) - 1 {
                 self.size += 1;
+            } else if code > FIRST + self.words.len() {
+                // Words are only made one after the other.
+                return Err(DAMAGED);
             } else {
                 let start = output.len();
                 if code < FIRST + self.words.len() {
