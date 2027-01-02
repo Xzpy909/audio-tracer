@@ -5,6 +5,7 @@
 //! - [`wav`], [`aiff`], [`au`] and [`pcm`] for these files, and samples without compression
 //! - [`adpcm`] for the ADPCM of Microsoft, of the IMA and of telephones (G.726)
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
+//! - [`adx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
 //! - [`ape`] for Monkey's Audio
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
@@ -16,6 +17,7 @@
 //! - [`mp2`] for MP2, also known as MPEG audio layer II
 //! - [`mp3`] for MP3, also known as MPEG audio layer III
 //! - [`musepack`] for Musepack
+//! - [`sbc`] for SBC, the sound of Bluetooth headphones
 //! - [`truehd`] for Dolby TrueHD and MLP
 //! - [`tta`] for TTA, also known as True Audio
 //! - [`vorbis`] and [`ogg`] for Vorbis, and the Ogg files that it is mostly in
@@ -42,6 +44,7 @@
 
 pub mod ac3;
 pub mod adpcm;
+pub mod adx;
 pub mod aiff;
 pub mod alac;
 pub mod ape;
@@ -51,6 +54,7 @@ pub mod dsd;
 pub mod dts;
 pub mod g722;
 pub mod gsm;
+pub mod hca;
 pub mod lpcm;
 pub mod mp1;
 pub mod mp2;
@@ -59,6 +63,7 @@ pub mod musepack;
 pub mod objects;
 pub mod ogg;
 pub mod pcm;
+pub mod sbc;
 pub mod truehd;
 pub mod tta;
 pub mod vorbis;

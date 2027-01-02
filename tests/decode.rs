@@ -4,8 +4,8 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, aiff, alac, ape, au, caf, dsd, dts, g722, gsm, lpcm, mp1, mp2, mp3, musepack, ogg,
-    truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, ape, au, caf, dsd, dts, g722, gsm, hca, lpcm, mp1, mp2, mp3,
+    musepack, ogg, sbc, truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -178,6 +178,25 @@ fn decode_gsm(file: &[u8]) -> Results {
     gsm::GsmFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_sbc(file: &[u8]) -> Results {
+    let mut decoder = sbc::Decoder::new();
+    sbc::SbcReader::new(file).map(|packet| decoder.decode(packet?)).collect()
+}
+
+fn decode_adx(file: &[u8]) -> Results {
+    let decode = || Ok(adx::AdxFile::new(file)?.frames().collect());
+    decode().unwrap_or_else(|error| vec![Err(error)])
+}
+
+fn decode_hca(file: &[u8]) -> Results {
+    hca::HcaFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_encrypted_hca(file: &[u8]) -> Results {
+    let file = hca::HcaFile::with_key(file, 20_270_102);
+    file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
 /// The files for the tests with damage.
 const FILES: &[(Decode, &[u8])] = &[
     (decode_ac3, data!("random-stereo.ac3")),
@@ -265,6 +284,13 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_gsm, data!("random-mono.gsm")),
     (decode_wav, data!("random-gsm.wav")),
     (decode_wav, data!("tones-msn-gsm.wav")),
+    (decode_sbc, data!("random-stereo.sbc")),
+    (decode_sbc, data!("random-dual.sbc")),
+    (decode_sbc, data!("tones-calls.sbc")),
+    (decode_adx, data!("random-stereo.adx")),
+    (decode_hca, data!("random-stereo.hca")),
+    (decode_hca, data!("random-5.1.hca")),
+    (decode_encrypted_hca, data!("tones-encrypted.hca")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -348,6 +374,29 @@ fn gsm() {
     check(decode_gsm(data!("random-mono.gsm")), data!("random-mono.gsm.f32"), 0.0);
     check(decode_wav(data!("random-gsm.wav")), data!("random-gsm.wav.f32"), 0.0);
     check(decode_wav(data!("tones-msn-gsm.wav")), data!("tones-msn-gsm.wav.f32"), 0.0);
+}
+
+#[test]
+fn sbc() {
+    // FFmpeg calculates with 16 bits, so it is a few steps away.
+    check(decode_sbc(data!("random-stereo.sbc")), data!("random-stereo.sbc.f32"), 1e-3);
+    check(decode_sbc(data!("random-dual.sbc")), data!("random-dual.sbc.f32"), 1e-3);
+    check(decode_sbc(data!("tones-calls.sbc")), data!("tones-calls.sbc.f32"), 1e-3);
+}
+
+#[test]
+fn adx() {
+    check(decode_adx(data!("random-stereo.adx")), data!("random-stereo.adx.f32"), 0.0);
+}
+
+#[test]
+fn hca() {
+    // The sound was made with the crate `cridecoder`, as FFmpeg does not know version 3.
+    check(decode_hca(data!("random-stereo.hca")), data!("random-stereo.hca.f32"), 1e-5);
+    check(decode_hca(data!("random-5.1.hca")), data!("random-5.1.hca.f32"), 1e-5);
+    let encrypted = data!("tones-encrypted.hca");
+    check(decode_encrypted_hca(encrypted), data!("tones-encrypted.hca.f32"), 1e-5);
+    assert!(matches!(hca::HcaFile::new(encrypted), Err(DecodeError::Unsupported(_))));
 }
 
 #[test]
