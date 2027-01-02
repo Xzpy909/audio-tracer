@@ -14,7 +14,7 @@ use crate::chunks::{Layout, Order};
 use crate::error::{DecodeError, Result};
 use crate::frame::Speaker;
 use crate::pcm::{AnyDecoder, Encoding, Format, PcmFile};
-use crate::{adpcm, atrac9, g722, g7231, g728, g729, gsm};
+use crate::{adpcm, atrac9, dfpwm, g722, g7231, g728, g729, gsm};
 use std::ops::Deref;
 
 /// A WAV file in memory. All that it can do is in [`PcmFile`].
@@ -38,6 +38,11 @@ const SUBFORMAT: [u8; 14] = [0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9
 /// The identifier of ATRAC9.
 const ATRAC9: [u8; 16] = [
     0xd2, 0x42, 0xe1, 0x47, 0xba, 0x36, 0x8d, 0x4d, 0x88, 0xfc, 0x61, 0x65, 0x4f, 0x8c, 0x83, 0x6c,
+];
+
+/// The number of DFPWM there.
+const DFPWM: [u8; 16] = [
+    0x3a, 0xc1, 0xfa, 0x38, 0x81, 0x1d, 0x43, 0x61, 0xa4, 0x0d, 0xce, 0x53, 0xca, 0x60, 0x7c, 0xd1,
 ];
 
 /// How the names of the parts of a W64 file go on after the first four letters.
@@ -124,6 +129,12 @@ impl Sound {
                 let settings = content.get(44..48).ok_or(NO_FORMAT)?;
                 let settings = [settings[0], settings[1], settings[2], settings[3]];
                 return Ok(Sound::Blocks(atrac9::Decoder::new(settings)?.into()));
+            }
+            if content.get(24..40) == Some(&DFPWM) {
+                if channels != 1 || sample_rate == 0 {
+                    return Err(DecodeError::Unsupported("DFPWM with more than one channel"));
+                }
+                return Ok(Sound::Blocks(dfpwm::Decoder::new(sample_rate).into()));
             }
             if content.get(26..40) != Some(&SUBFORMAT) {
                 return Err(DecodeError::Unsupported("this kind of sound in a WAV file"));

@@ -4,11 +4,12 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, aob, ape, au, bink, brstm, caf, cook, dsd, dts, g722, g7231,
-    g728, g729,
+    ac3, adpcm, adx, aiff, alac, amr, aob, ape, au, bink, brstm, caf, cook, dfpwm, dsd, dts, g722,
+    g7231, g728, g729,
     games::{self, GameFile},
-    gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten, smacker, smaf,
-    speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, s302m, sbc, shorten, smacker,
+    smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -223,6 +224,21 @@ fn decode_wma(file: &[u8]) -> Results {
     file.map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
 }
 
+fn decode_dfpwm(file: &[u8]) -> Results {
+    dfpwm::DfpwmFile::new(file).frames().collect()
+}
+
+/// The first two bytes of each packet tell its size.
+fn decode_s302m(mut file: &[u8]) -> Results {
+    let mut frames = Vec::new();
+    while let [a, b, ..] = *file {
+        let size = file.len().min(4 + usize::from(u16::from_be_bytes([a, b])));
+        frames.push(s302m::decode(&file[..size]));
+        file = &file[size..];
+    }
+    frames
+}
+
 fn decode_g722(file: &[u8]) -> Results {
     g722::G722File::new(file).frames().collect()
 }
@@ -416,6 +432,10 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_au, data!("tones-3-bit.au")),
     (decode_au, data!("tones-4-bit.au")),
     (decode_g722, data!("random-mono.g722")),
+    (decode_dfpwm, data!("random.dfpwm")),
+    (decode_s302m, data!("random.s302m")),
+    (decode_aiff, data!("random-mace-3.aifc")),
+    (decode_aiff, data!("random-mace-6.aifc")),
     (decode_gsm, data!("random-mono.gsm")),
     (decode_wav, data!("random-gsm.wav")),
     (decode_wav, data!("tones-msn-gsm.wav")),
@@ -595,6 +615,41 @@ fn dts_with_a_back_center() {
 fn alac() {
     // This comparison is with the decoder of Apple.
     check(decode_alac(data!("random-stereo.alac")), data!("random-stereo.alac.f32"), 0.0);
+}
+
+#[test]
+fn mace() {
+    // FFmpeg keeps only the upper half of each sample
+    let limit = 1.0 / 127.0;
+    check(decode_aiff(data!("random-mace-3.aifc")), data!("random-mace-3.aifc.f32"), limit);
+    check(decode_aiff(data!("random-mace-6.aifc")), data!("random-mace-6.aifc.f32"), limit);
+}
+
+#[test]
+fn dfpwm() {
+    let file = data!("random.dfpwm");
+    check(decode_dfpwm(file), data!("random.dfpwm.f32"), 0.0);
+
+    // The same in a WAV file
+    let mut wav = b"RIFF\0\0\0\0WAVEfmt \x28\0\0\0\xfe\xff\x01\0\x80\xbb\0\0\x70\x17\0\0".to_vec();
+    wav.extend(
+        b"\x01\0\x01\0\x16\0\x01\0\x04\0\0\0\x3a\xc1\xfa\x38\x81\x1d\x43\x61\xa4\x0d\xce\x53\xca",
+    );
+    wav.extend(b"\x60\x7c\xd1data");
+    wav.extend((file.len() as u32).to_le_bytes());
+    wav.extend(file);
+    check(decode_wav(&wav), data!("random.dfpwm.f32"), 0.0);
+}
+
+#[test]
+fn s302m() {
+    check(decode_s302m(data!("random.s302m")), data!("random.s302m.f32"), 0.0);
+
+    // Dolby E with 20 bits starts with these words in place of samples, from the lowest bit on
+    let [a, b] = [0x6f872u32, 0x54e1f].map(|word| u64::from(word.reverse_bits() >> 12));
+    let mut packet = vec![0, 6, 0, 0x10];
+    packet.extend(&(a << 28 | b << 4).to_be_bytes()[2..]);
+    assert!(matches!(s302m::decode(&packet), Err(DecodeError::Unsupported(_))));
 }
 
 #[test]

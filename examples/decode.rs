@@ -7,9 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, aob, ape, au, bink, brstm, caf, dsd, dts, g722, g729, games, gsm, hca,
-    ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd, tta,
-    vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    ac3, adx, aiff, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729, games, gsm,
+    hca, ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd,
+    tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -47,6 +47,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Nothing in such a file tells what it is.
         _ if input.ends_with(".g722") => {
             g722::G722File::new(&file).frames().for_each(|frame| output.add(frame))
+        }
+        _ if input.ends_with(".dfpwm") => {
+            dfpwm::DfpwmFile::new(&file).frames().for_each(|frame| output.add(frame))
         }
         _ if input.ends_with(".g729") => {
             g729::G729File::new(&file).frames().for_each(|frame| output.add(frame))
