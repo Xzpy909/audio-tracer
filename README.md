@@ -32,6 +32,7 @@ These formats work:
 | ATRAC9 | The format of Sony for games, with up to 7.1 channels, in `.at9` files or packets from other containers |
 | Bink | The sound of these videos in games, all tracks in `.bik` and `.bk2` files |
 | Smacker | The sound of these videos in games, all tracks in `.smk` files |
+| RealAudio | In `.ra`, `.rm` and `.rmvb` files: Cook, also known as G2, with up to 5.1 channels, and AC-3. For other formats, it gives the packets |
 | PCM | The same without a file around it, with the lowest or the highest byte first |
 | LPCM | The samples without compression in packets of DVDs with video and Blu-ray discs, with 16, 20 or 24 bits and up to 7.1 channels |
 | AC-3 | Up to 5.1 channels |
@@ -96,6 +97,10 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - ATRAC9 was compared with the crate `atrac9`, which is a port of LibAtrac9, in a real file and about 150
   random streams with all sample rates and up to 5.1 channels. They differ by far less than one step of 16
   bits, and find the same errors in about 280,000 damaged packets. FFmpeg is different, see below.
+- Cook was compared with FFmpeg in 10 real files with one, two and 5.1 channels, and in about 4,000 random packets with
+  all lengths and ways to join two channels. All that is stored is the same. The noise for the rest is random.
+- AC-3 in RealAudio files has the same sound as in FFmpeg, in 4 real files, three of them with a half or a
+  quarter of the usual sample rates. Only the random noise is different.
 - Bink differs by far less than one step of 16 bits, in 14 real videos and about 40 random files of all kinds.
 - Smacker is identical, in 2 real videos and 14 random files.
 - DSD: the bits are right in 80 random DSF files and 80 DFF files. DST gives the right bits in 520
@@ -143,7 +148,7 @@ On one core of a server, a second of stereo sound takes about 1.5 milliseconds i
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
 ALAC and Shorten, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
-For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, and SBC, HCA, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
+For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, and SBC, HCA, Cook, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
 take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lossless 5 to 8.
 
@@ -175,6 +180,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
 - `.acb` and `.awb` files, which hold many HCA files, and HCA packets with different sizes.
 - Bink in `.binka` files. Those of newer games have a second kind of Bink sound, which has no public
   description.
+- RealAudio with the other formats: 14.4, 28.8, Sipr, ATRAC3 and the one without a loss. AAC is in aac-tracer.
 - MP2 with more than two channels, and MP1 and MP2 without a fixed bitrate.
 - The checksums and tags of MP3 files are not read.
 - LPCM of DVD-Audio, which has other packets than DVDs with video.
@@ -209,6 +215,7 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   `cridecoder`, which is not the one of CRI.
 - There were no real files with sound for the oldest version of Bink (`BIKb`). It was compared with FFmpeg in
   random ones.
+- RealMedia files with more than one bitrate for the same sound: there was no such file that is small enough.
 - There were no real DSF files, and no real DFF files without DST.
 - For WMA Lossless, there were only real files with two channels. Files can also have numbers for the
   start of its filters, but no real file does. FFmpeg reads negative ones as positive, which is
@@ -296,7 +303,7 @@ for packet in Ac3Reader::new(&file) {
 AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
-`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`,
+`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
 `aiff::AiffFile`, `au::AuFile`, `wav::WavFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`,
 `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
 
@@ -339,7 +346,7 @@ for packet in TrueHdReader::new(&file) {
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
 `wma::Decoder` is for WMA packets from other containers.
-`adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
+`adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `cook::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder` and `lpcm::decode_blu_ray` are for the packets of discs.
 ALAC in MP4 files needs the settings from there. For Matroska and MP4, a demuxer gives the packets.
 
@@ -398,6 +405,9 @@ The decoders are new code. How the formats work was learned from these places:
 - ADX: public descriptions, compared with FFmpeg
 - HCA: the crate `cridecoder`. There is no description by CRI
 - ATRAC9: LibAtrac9, by way of the crate `atrac9`
+- Cook: the crate `oxideav-cook`. It has no codes for the loudness of the bands and for where the sound is between two
+  channels. These and the rest were worked out from the output of FFmpeg for made-up packets
+- RealAudio files: public descriptions and real files
 - Bink: the description in the crate `mercs2_bink`, compared with FFmpeg
 - Smacker: public descriptions, compared with FFmpeg
 - DST: the crate `dst-decoder`, which follows the reference decoder of ISO/IEC 14496-3
@@ -405,8 +415,8 @@ The decoders are new code. How the formats work was learned from these places:
 
 The tables in `src/ac3`, `src/dts` and `src/mp2` were taken from the crates `oxideav-ac3`,
 `oxideav-dts` and `oxideav-mp2`, which have them from the standards. Those for Musepack are
-from the crate `oxideav-musepack`, and those in `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`
-from `oxideav-g722`, `oxideav-g7231`, `oxideav-g728`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
+from the crate `oxideav-musepack`, and those in `src/cook/tables.rs`, `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`
+from `oxideav-cook`, `oxideav-g722`, `oxideav-g7231`, `oxideav-g728`, `oxideav-g729` and `oxideav-ilbc`. Those in `src/hca/tables.rs` are from
 the crate `cridecoder`. The table of noise for TrueHD is from the crate `truehd`, and
 those in `src/amr` are from the crates `amr-nb` and `amr-wb`. Those in `src/speex/tables.rs` are from
 libspeex, those in `src/lc3` from liblc3, and those in `src/atrac9/tables.rs` from the crate `atrac9`. The two tables in `src/ape/bits.rs` come from Monkey's Audio, and are also in the crate `oxideav-ape`.
@@ -443,7 +453,7 @@ and the text of the license that you chose. With the Apache License, [NOTICE](NO
 Some parts and test files are an exception:
 
 - Those in `src/ac3/tables.rs`, `src/ac3/codebooks.rs`, `src/dts`, `src/mp2`, `src/musepack`,
-  `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
+  `src/cook/tables.rs`, `src/g722.rs`, `src/g7231/tables.rs`, `src/g728/tables.rs`, `src/g729/tables.rs` and `src/ilbc/tables.rs`, and the two in `src/ape/bits.rs`, are licensed under the [MIT license of OxideAV](LICENSE-OXIDEAV) only. So
   are the two test files from `oxideav-ape`.
 - Those in `src/hca/tables.rs` are licensed under the [MIT license of cridecoder](LICENSE-CRIDECODER) only.
 - Everything in `src/atrac9` is based on LibAtrac9 and the crate `atrac9`, and is licensed under their

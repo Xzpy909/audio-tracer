@@ -52,10 +52,13 @@ pub(super) struct ChannelSettings {
 pub(super) fn allocate(
     settings: &Settings,
     channel: &ChannelSettings,
-    rate: usize,
+    (rate, halvings): (usize, u32),
     exponents: &[u8; 256],
     result: &mut [u8; 256],
 ) {
+    // With lower sample rates, the bands are closer to each other
+    let slow_decay = settings.slow_decay >> halvings;
+    let fast_decay = settings.fast_decay >> halvings;
     let (start, end) = (channel.start, channel.end);
     if start >= end {
         return;
@@ -101,23 +104,23 @@ pub(super) fn allocate(
                     starting = false;
                 }
             } else {
-                fast = (fast - settings.fast_decay).max(this - channel.fast_gain);
-                slow = (slow - settings.slow_decay).max(this - settings.slow_gain);
+                fast = (fast - fast_decay).max(this - channel.fast_gain);
+                slow = (slow - slow_decay).max(this - settings.slow_gain);
                 mask[band] = (fast - low).max(slow);
             }
             band += 1;
         }
     }
     for band in band..last {
-        fast = (fast - settings.fast_decay).max(loudness[band] - channel.fast_gain);
-        slow = (slow - settings.slow_decay).max(loudness[band] - settings.slow_gain);
+        fast = (fast - fast_decay).max(loudness[band] - channel.fast_gain);
+        slow = (slow - slow_decay).max(loudness[band] - settings.slow_gain);
         mask[band] = fast.max(slow);
     }
     for band in first..last {
         if loudness[band] < settings.knee {
             mask[band] += (settings.knee - loudness[band]) >> 2;
         }
-        mask[band] = mask[band].max(i32::from(HEARING[rate][band]));
+        mask[band] = mask[band].max(i32::from(HEARING[rate][band >> halvings]));
     }
     let mut band = 0;
     for &(skip, count, change) in &channel.corrections {

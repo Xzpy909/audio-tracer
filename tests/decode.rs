@@ -4,9 +4,9 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, dsd, dts, g722, g7231, g728, g729, gsm,
-    hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, sbc, shorten, smacker, speex, truehd, tta,
-    vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, cook, dsd, dts, g722, g7231, g728, g729,
+    gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten, smacker, speex,
+    truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -140,6 +140,13 @@ fn decode_ape(file: &[u8]) -> Results {
 fn decode_wav(file: &[u8]) -> Results {
     let decode = || Ok(wav::WavFile::new(file)?.frames().collect());
     decode().unwrap_or_else(|error| vec![Err(error)])
+}
+
+fn decode_real(file: &[u8]) -> Results {
+    match real::RealFile::new(file) {
+        Ok(file) => file.frames().collect(),
+        Err(error) => vec![Err(error)],
+    }
 }
 
 fn decode_aiff(file: &[u8]) -> Results {
@@ -387,6 +394,9 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_smacker, data!("random-mono.smk")),
     (decode_amr, data!("tones.amr")),
     (decode_amr, data!("tones.awb")),
+    (decode_real, data!("random-mono.rm")),
+    (decode_real, data!("random-stereo.rm")),
+    (decode_real, data!("random-surround.rm")),
     (decode_g728, data!("random.g728")),
     (decode_g7231, data!("random.g7231")),
     (decode_g7231, data!("random-pauses.g7231")),
@@ -552,6 +562,52 @@ fn telephone_wav(code: u16, block: u16, data: &[u8]) -> Vec<u8> {
 
 fn interleaved(frames: Results) -> Vec<f32> {
     frames.into_iter().flat_map(|frame| frame.unwrap().to_interleaved()).collect()
+}
+
+#[test]
+fn cook() {
+    // The files have no noise, as it is random. FFmpeg leaves out one packet more at the start
+    for (file, expected) in [
+        (data!("random-mono.rm").as_slice(), data!("random-mono.rm.f32").as_slice()),
+        (data!("random-stereo.rm"), data!("random-stereo.rm.f32")),
+        (data!("random-surround.rm"), data!("random-surround.rm.f32")),
+    ] {
+        check(decode_real(file)[1..].to_vec(), expected, 2e-5);
+    }
+    use Speaker::*;
+    let file = real::RealFile::new(data!("random-surround.rm")).unwrap();
+    assert_eq!(file.speakers(), [FrontLeft, FrontRight, FrontCenter, BackLeft, BackRight]);
+    assert_eq!((file.codec(), file.sample_rate()), (b"cook", 44100));
+    assert_eq!(file.packets().count(), 8);
+    assert_eq!(real::tracks(data!("random-surround.rm")), Ok(1));
+    assert!(real::RealFile::with_track(data!("random-surround.rm"), 1).is_err());
+
+    // Without the end, only some packets of a group are there
+    let file = data!("random-mono.rm");
+    let frames = decode_real(&file[..file.len() - 300]);
+    assert_eq!(frames.iter().filter(|frame| frame.is_err()).count(), 3);
+    assert!(cook::Decoder::new(44100, 2, 100, &[1, 0, 0, 1, 4, 0, 0, 90]).is_err());
+}
+
+#[test]
+fn ac3_in_real_audio() {
+    let sound = data!("tones.ac3");
+    let packets: Vec<&[u8]> = ac3::Ac3Reader::new(sound).map(|packet| packet.unwrap()).collect();
+    let size = packets[0].len() as u16;
+    let mut head = b".ra\xfd\0\x04\0\0.ra4\0\0\0\0\0\x04\0\0\0\0\0\0".to_vec();
+    head.extend([0; 16]);
+    head.extend([0, 1]);
+    head.extend(size.to_be_bytes());
+    head.extend([0; 4]);
+    head.extend([0xac, 0x44, 0, 0, 0, 16, 0, 2]);
+    head.extend(b"\x04Int0\x04dnet\0\0\0");
+    let rest = (head.len() as u32 - 16).to_be_bytes();
+    head[18..22].copy_from_slice(&rest);
+    for packet in packets {
+        assert_eq!(packet.len(), size.into());
+        head.extend(packet.chunks(2).flat_map(|pair| [pair[1], pair[0]]));
+    }
+    assert!(interleaved(decode_real(&head)) == interleaved(decode_ac3(sound)));
 }
 
 #[test]

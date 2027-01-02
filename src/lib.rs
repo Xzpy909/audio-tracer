@@ -12,6 +12,7 @@
 //! - [`atrac9`] for ATRAC9, a format of Sony for games
 //! - [`bink`] and [`smacker`] for the sound of these videos in games
 //! - [`caf`] for CAF files, which hold samples without compression, ADPCM, ALAC or other formats
+//! - [`cook`] for Cook, a format of RealAudio, and [`real`] for the files
 //! - [`dsd`] for DSD in DSF and DFF files, also compressed as DST
 //! - [`dts`] for DTS and lossless DTS-HD, also known as DTS-HD Master Audio, and most of DTS:X
 //! - [`g722`] and [`gsm`] for these formats of telephones
@@ -61,6 +62,7 @@ pub mod atrac9;
 pub mod au;
 pub mod bink;
 pub mod caf;
+pub mod cook;
 pub mod dsd;
 pub mod dts;
 pub mod g722;
@@ -79,6 +81,7 @@ pub mod musepack;
 pub mod objects;
 pub mod ogg;
 pub mod pcm;
+pub mod real;
 pub mod sbc;
 pub mod shorten;
 pub mod smacker;
