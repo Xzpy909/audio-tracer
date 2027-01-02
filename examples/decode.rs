@@ -217,6 +217,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ if input.ends_with(".xma") || input.ends_with(".xwma") => {
             wma::XmaFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
+        [b'R', b'I', b'F', b'F', ..] if wavpack::OldWavPackFile::new(&file).is_ok() => {
+            let file = wavpack::OldWavPackFile::new(&file)?;
+            file.frames().for_each(|frame| output.add(frame))
+        }
         _ => wav::WavFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
     }
     let time = start.elapsed();

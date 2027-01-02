@@ -18,6 +18,8 @@
 //! Files with a loss can have a second file, which ends with `.wvc`. Together, nothing is lost. The
 //! reader gives the packets of both, and [`Decoder::decode_with_correction`] takes them.
 //!
+//! Files from before version 4 are different and have no packets. [`OldWavPackFile`] reads them.
+//!
 //! Matroska leaves out a part of each block. The demuxer has to put it back.
 
 mod block;
@@ -25,12 +27,15 @@ mod codes;
 mod dsd;
 mod filter;
 mod finish;
+mod old;
 mod shape;
 
 use crate::dsd::filter::DsdFilter;
 use crate::error::{DecodeError, Result};
 use crate::frame::{Frame, Speaker};
 use block::{Block, Header, LowBits};
+
+pub use old::OldWavPackFile;
 
 const DAMAGED: DecodeError = DecodeError::Invalid("a WavPack block is damaged");
 
