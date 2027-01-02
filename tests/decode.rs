@@ -463,6 +463,7 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_wav, data!("random-dk3.wav")),
     (decode_aiff, data!("random-sdx2.aifc")),
     (decode_aob, data!("random-5.1.aob")),
+    (decode_mp2, data!("noise-free-format.mp2")),
     (decode_vag, data!("random.vag")),
     (decode_brstm, data!("random-stereo.brstm")),
     (decode_svx, data!("random-fibonacci.8svx")),
@@ -781,6 +782,32 @@ fn mp1() {
 fn mp2() {
     check(decode_mp2(data!("random-stereo.mp2")), data!("random-stereo.mp2.f32"), 1e-5);
     check(decode_mp2(data!("random-mono.mp2")), data!("random-mono.mp2.f32"), 1e-5);
+}
+
+#[test]
+fn mp1_and_mp2_without_a_bitrate() {
+    // The reference is the same file with its bitrate
+    let (file, expected) = (data!("noise-free-format.mp2"), data!("noise-free-format.mp2.f32"));
+    check(decode_mp2(file), expected, 1e-5);
+    // After damage, it goes on with the next frame
+    let packets: Vec<&[u8]> = mp2::Mp2Reader::new(file).map(|packet| packet.unwrap()).collect();
+    let mut damaged = file.to_vec();
+    damaged[packets[0].len()] = 0;
+    let frames = decode_mp2(&damaged);
+    assert_eq!(frames.iter().filter(|frame| frame.is_err()).count(), 1);
+    assert_eq!(frames.len(), packets.len());
+
+    let file = data!("random-mono.mp1");
+    let packets: Vec<&[u8]> = mp1::Mp1Reader::new(file).map(|packet| packet.unwrap()).collect();
+    let size = packets.iter().map(|packet| packet.len()).max().unwrap();
+    let mut free = Vec::new();
+    for packet in packets {
+        let start = free.len();
+        free.extend(packet);
+        free[start + 2] &= 0x0d;
+        free.resize(start + size, 0);
+    }
+    assert!(interleaved(decode_mp1(&free)) == interleaved(decode_mp1(file)));
 }
 
 #[test]
