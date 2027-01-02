@@ -7,6 +7,7 @@
 //! - [`ac3`] for AC-3 and E-AC-3, also known as Dolby Digital and Dolby Digital Plus
 //! - [`adx`] and [`hca`] for the formats of CRI, which are in many games
 //! - [`alac`] for ALAC, also known as Apple Lossless
+//! - [`als`] for MPEG-4 ALS, a lossless format
 //! - [`amr`] for AMR, the sound of calls on mobile phones, also with wider sound (AMR-WB)
 //! - [`ape`] for Monkey's Audio
 //! - [`atrac9`] for ATRAC9, a format of Sony for games
@@ -62,6 +63,7 @@ pub mod adpcm;
 pub mod adx;
 pub mod aiff;
 pub mod alac;
+pub mod als;
 pub mod amr;
 pub mod aob;
 pub mod ape;
@@ -121,6 +123,7 @@ mod frame;
 mod g726;
 mod labels;
 mod low_bits;
+mod mp4;
 mod tags;
 
 pub use error::DecodeError;

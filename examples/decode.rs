@@ -7,9 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729, games, gsm,
-    hca, ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd,
-    tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    ac3, adx, aiff, als, amr, aob, ape, au, bink, brstm, caf, dfpwm, dsd, dts, g722, g729, games,
+    gsm, hca, ilbc, lc3, mp1, mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx,
+    truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -125,6 +125,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [b'.', b'R', b'M', b'F', ..] | [b'.', b'r', b'a', 0xfd, ..] => {
             real::RealFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'A', b'L', b'S', 0, ..] | [_, _, _, _, b'f', b't', b'y', b'p'] => {
+            als::AlsFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'T', b'T', b'A', ..] => {
             tta::TtaFile::new(&file)?.frames().for_each(|frame| output.add(frame))

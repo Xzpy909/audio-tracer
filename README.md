@@ -56,6 +56,7 @@ These formats work:
 | TrueHD, MLP | Up to 7.1 channels and 192 kHz. Dolby Atmos as its 5.1 or 7.1 channels, or as objects with their places |
 | Spatial audio | Turns objects into channels for the speakers there are, with or without some above |
 | ALAC | Up to 7.1 channels and 32 bits, in packets from other containers |
+| MPEG-4 ALS | With 8 to 32 bits or floating point, and up to 1024 channels, in `.mp4` files, files that start with `ALS`, or packets from other containers |
 | WavPack | All that version 4 and 5 can store: 8 to 32 bits, floating point, any number of channels, files with a loss and their correction files (`.wvc`), and DSD, which is turned into normal samples |
 | Monkey's Audio | Files from version 3.80 to today, with 8 to 32 bits and up to 32 channels |
 | TTA | Up to 24 bits and any number of channels, also with a password |
@@ -133,6 +134,8 @@ every part of a format. Vorbis, WAV and PCM were only compared in files from enc
 - DVD-Audio: FFmpeg 6.1 does not know its LPCM. The samples of 3 real files are the same as in a simple program that was
   written for this check. MLP is identical to FFmpeg, in 3 real files with 5.1 channels.
 - TTA is identical, in 3 real files and 240 random ones.
+- MPEG-4 ALS has the right checksum in all 10 real files: with 16 bits, floating point, and 512 channels. In about 650 random
+  streams with all its tools it is identical to FFmpeg, apart from the places below.
 - Shorten is identical, in 2 real files and 54 random ones.
 - WavPack was compared with its own programs, in about 500 random files with all kinds of settings, and
   with FFmpeg in 26 real files. It is identical, apart from rounding of floating point samples in one
@@ -174,7 +177,7 @@ Damaged files give errors, and never a panic.
 
 On one core of a server, a second of stereo sound takes about 1.5 milliseconds in Vorbis and DTS,
 and 1.2 milliseconds in AC-3 and E-AC-3. It is less than 1 millisecond in LPCM, 1 in MP2, 2 in MP1,
-ALAC and Shorten, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
+ALAC and Shorten, 2 to 8 in MPEG-4 ALS, about 2 in MP3, and 3 in TrueHD and TTA. A second of lossless DTS-HD with 7.1 channels takes
 about 14 milliseconds. Dolby Atmos with 15 objects and the renderer takes about 20 in E-AC-3 and 30 in TrueHD.
 For WavPack, it is 4 to 12 milliseconds, and 45 with DSD. ADPCM, ADX, AMR and the other formats of telephones take 1 millisecond or less, AMR-WB 3, Speex 1 to 3, iLBC 1, G.729 1, G.728 3, LC3 5, ATRAC9 4, and SBC, HCA, Cook, Bink and Smacker 1 to 2. For Monkey's Audio, it is 5
 to 10, and 30 at the level "insane". It is 8 for DSD, and about 80 for DST. Musepack and WMA Standard
@@ -197,6 +200,8 @@ take about 1 millisecond, WMA Professional 2, or 3 with 5.1 channels, and WMA Lo
   128 others. This gives the normal DTS frame.
 - Monkey's Audio before version 3.80, and with floating point samples.
 - Shorten with A-law or mu-law, and its version 0.
+- MPEG-4 ALS with the filters of RLS-LMS, and floating point samples with a factor for all of them. FFmpeg does not
+  support the first either. There was no file with the second, and FFmpeg does not seem to play it right.
 - WavPack before version 4, and TTA with floating point samples.
 - ADPCM in WAV files with the highest byte first. Microsoft ADPCM with more than two channels. G.726 with
   more than one.
@@ -273,6 +278,10 @@ These are places where FFmpeg 6.1 does not follow the standard, and this decoder
   from the frame before.
 - DTS: the filter for "perfect reconstruction" is a bit different from the table in the standard, but
   only in the decoder with floating point. The difference is 70 dB below the sound.
+- MPEG-4 ALS with floating point: samples that are left out are 0 here, but FFmpeg can use numbers from a frame before. In
+  a real file, only 0 gives the right checksum. For filters whose numbers are stored without a code, FFmpeg reads those
+  after the second in a way that is not possible. With more than two channels that are not in pairs, it reads the split
+  into blocks only for some of them. A packet that ends right after the arithmetic code loses some bits there.
 - TrueHD: if some settings change inside a packet, the new ones are used for the whole packet.
 - Monkey's Audio before version 3.90: at the level "fast", three samples are left as they are at the
   start of a packet and not two. At "extra high", a filter does not cut its samples to 16 bits.
@@ -364,7 +373,7 @@ for packet in Ac3Reader::new(&file) {
 AMR, DTS, MP1, MP2, SBC, TrueHD and WavPack work the same way with `amr::AmrReader`, `dts::DtsReader`, `mp1::Mp1Reader`,
 `mp2::Mp2Reader`, `sbc::SbcReader`, `truehd::TrueHdReader` and `wavpack::WavPackReader`.
 
-`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
+`vorbis::OggFile`, `mp3::Mp3File`, `ape::ApeFile`, `als::AlsFile`, `shorten::ShortenFile`, `tta::TtaFile`, `dsd::DsdFile`, `caf::CafFile`, `real::RealFile`,
 `aiff::AiffFile`, `aob::AobFile`, `au::AuFile`, `wav::WavFile`, `dfpwm::DfpwmFile`, `g722::G722File`, `g729::G729File`, `gsm::GsmFile`, `ilbc::IlbcFile`, `lc3::Lc3File`, `adx::AdxFile`, `voc::VocFile`,
 `vag::VagFile`, `svx::SvxFile`, `smaf::SmafFile`, `vox::VoxFile`, `brstm::BrstmFile`,
 `games::GameFile`, `hca::HcaFile`, `bink::BinkFile`, `smacker::SmackerFile`, `speex::SpeexFile`, `musepack::MpcFile` and `wma::WmaFile` are for whole files. They all work like this:
@@ -407,7 +416,8 @@ for packet in TrueHdReader::new(&file) {
 
 For DTS:X, `set_heights(true)` gives the four height channels on their own.
 
-`wma::Decoder` is for WMA packets from other containers.
+`wma::Decoder` is for WMA packets from other containers, and `als::Decoder` for those of MPEG-4 ALS, where a packet can have
+many frames.
 `adpcm::Decoder`, `adx::Decoder`, `atrac9::Decoder`, `bink::Decoder`, `cook::Decoder`, `dfpwm::Decoder`, `g722::Decoder`, `g7231::Decoder`, `g728::Decoder`, `g729::Decoder`, `gsm::Decoder`, `ilbc::Decoder`, `lc3::Decoder`, `mace::Decoder`, `hca::Decoder` and `speex::Decoder` are for such packets from other containers.
 `lpcm::DvdDecoder`, `lpcm::DvdAudioDecoder` and `lpcm::decode_blu_ray` are for the packets of discs, and `s302m::decode` for
 those of SMPTE 302M.
@@ -447,6 +457,9 @@ The decoders are new code. How the formats work was learned from these places:
 - Monkey's Audio: the source code of the Monkey's Audio SDK, and the crates `oxideav-ape` and
   `ape-decoder`. This decoder is built on the ideas of Monkey's Audio
 - TTA: the crate `oxideav-tta`
+- MPEG-4 ALS: ISO/IEC 14496-3, whose text was not at hand. How it works was known from there and from the decoder of
+  FFmpeg, and was checked with the checksums of real files and the output of FFmpeg. The code is new, and the source code
+  of FFmpeg was not opened for this. The tables of the arithmetic code were worked out from its output for made-up files
 - Shorten: the crate `oxideav-shorten` and public descriptions, compared with FFmpeg
 - Musepack: the crates `oxideav-musepack` and `musepack-rs`
 - WMA Standard: the crate `oxideav-wma`, compared with FFmpeg. The tables of numbers are not from there,
