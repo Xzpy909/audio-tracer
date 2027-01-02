@@ -89,6 +89,10 @@ impl<'a> AiffFile<'a> {
                 let data = cut(decoder.block());
                 Ok(AiffFile(PcmFile::with_blocks(decoder, data, None)))
             }
+            Stored::Power(format) => {
+                let decoder = adpcm::Decoder::new(format, sample_rate, &speakers)?;
+                Ok(AiffFile(PcmFile::with_blocks(decoder, data, None)))
+            }
             Stored::Gsm => {
                 one_channel()?;
                 let decoder = gsm::Decoder::new(gsm::Packing::Usual, sample_rate);
@@ -114,6 +118,8 @@ impl<'a> AiffFile<'a> {
 enum Stored {
     Pcm(Format),
     Ima,
+    /// The two kinds of the 3DO.
+    Power(adpcm::Format),
     Gsm,
     G722,
     G726,
@@ -166,6 +172,8 @@ impl Common {
             b"ulaw" | b"ULAW" => other(Encoding::MuLaw, 1),
             b"alaw" | b"ALAW" => other(Encoding::ALaw, 1),
             b"ima4" => return common(Stored::Ima),
+            b"SDX2" => return common(Stored::Power(adpcm::Format::Sdx2)),
+            b"CBD2" => return common(Stored::Power(adpcm::Format::Cbd2)),
             b"GSM " | b"agsm" => return common(Stored::Gsm),
             b"G722" => return common(Stored::G722),
             b"G726" => return common(Stored::G726),

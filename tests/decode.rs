@@ -4,9 +4,10 @@
 
 use audio_tracer::objects::Renderer;
 use audio_tracer::{
-    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, caf, cook, dsd, dts, g722, g7231, g728, g729,
-    gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten, smacker, speex,
-    truehd, tta, vorbis, wav, wavpack, wma, DecodeError, Frame, Speaker,
+    ac3, adpcm, adx, aiff, alac, amr, ape, au, bink, brstm, caf, cook, dsd, dts, g722, g7231, g728,
+    g729, gsm, hca, ilbc, lc3, lpcm, mp1, mp2, mp3, musepack, ogg, real, sbc, shorten, smacker,
+    smaf, speex, svx, truehd, tta, vag, voc, vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
+    Speaker,
 };
 
 type Results = Vec<Result<Frame, DecodeError>>;
@@ -43,6 +44,41 @@ fn decode_alac(file: &[u8]) -> Results {
         Some(Err(error)) => vec![Err(error)],
         None => Vec::new(),
     }
+}
+
+fn decode_brstm(file: &[u8]) -> Results {
+    brstm::BrstmFile::new(file)
+        .map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_smaf(file: &[u8]) -> Results {
+    smaf::SmafFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_svx(file: &[u8]) -> Results {
+    svx::SvxFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_vag(file: &[u8]) -> Results {
+    vag::VagFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+fn decode_voc(file: &[u8]) -> Results {
+    voc::VocFile::new(file).map_or_else(|error| vec![Err(error)], |file| file.frames().collect())
+}
+
+/// Each packet has 2 bytes for its size before it.
+fn decode_flash(mut file: &[u8]) -> Results {
+    let speakers = [Speaker::FrontLeft, Speaker::FrontRight];
+    let mut decoder = adpcm::Decoder::new(adpcm::Format::Flash, 22050, &speakers).unwrap();
+    let mut frames = Vec::new();
+    while let Some((size, rest)) = file.split_first_chunk() {
+        let size = usize::from(u16::from_le_bytes(*size));
+        let (packet, rest) = rest.split_at(size.min(rest.len()));
+        frames.push(decoder.decode(packet));
+        file = rest;
+    }
+    frames
 }
 
 fn decode_mp1(file: &[u8]) -> Results {
@@ -416,6 +452,18 @@ const FILES: &[(Decode, &[u8])] = &[
     (decode_wav, data!("random-96-khz.at9")),
     (decode_shorten, data!("random-stereo.shn")),
     (decode_shorten, data!("random-mono.shn")),
+    (decode_wav, data!("random-yamaha.wav")),
+    (decode_wav, data!("random-oki.wav")),
+    (decode_wav, data!("random-creative.wav")),
+    (decode_wav, data!("random-dk4.wav")),
+    (decode_wav, data!("random-dk3.wav")),
+    (decode_aiff, data!("random-sdx2.aifc")),
+    (decode_vag, data!("random.vag")),
+    (decode_brstm, data!("random-stereo.brstm")),
+    (decode_svx, data!("random-fibonacci.8svx")),
+    (decode_voc, data!("random.voc")),
+    (decode_smaf, data!("random.mmf")),
+    (decode_flash, data!("random-flash.adpcm")),
 ];
 
 /// Compares with what FFmpeg made, or with the sound before it was compressed. The limit is for the
@@ -1433,6 +1481,66 @@ fn what_can_not_be_decoded_gives_one_error() {
     repair_tta(&mut file);
     let frames = decode_tta(&file);
     assert!(matches!(frames[..], [Err(DecodeError::Unsupported(_))]));
+}
+
+#[test]
+fn old_adpcm() {
+    check(decode_wav(data!("random-yamaha.wav")), data!("random-yamaha.wav.f32"), 0.0);
+    check(decode_wav(data!("random-creative.wav")), data!("random-creative.wav.f32"), 0.0);
+    check(decode_wav(data!("random-dk4.wav")), data!("random-dk4.wav.f32"), 0.0);
+    check(decode_wav(data!("random-dk3.wav")), data!("random-dk3.wav.f32"), 0.0);
+    // FFmpeg rounds only the sum of the parts of a step
+    check(decode_wav(data!("random-oki.wav")), data!("random-oki.wav.f32"), 6e-3);
+    check(decode_aiff(data!("random-sdx2.aifc")), data!("random-sdx2.aifc.f32"), 0.0);
+    check(decode_aiff(data!("random-cbd2.aifc")), data!("random-cbd2.aifc.f32"), 0.0);
+    check(decode_vag(data!("random.vag")), data!("random.vag.f32"), 0.0);
+    check(decode_brstm(data!("random-stereo.brstm")), data!("random-stereo.brstm.f32"), 0.0);
+    check(decode_smaf(data!("random.mmf")), data!("random.mmf.f32"), 0.0);
+    check(decode_flash(data!("random-flash.adpcm")), data!("random-flash.adpcm.f32"), 0.0);
+
+    // The same sound without a file around it
+    let file = data!("random-oki.wav");
+    let sound = vox::VoxFile::new(&file[file.len() - 1024..], 22050).unwrap();
+    assert!(interleaved(sound.frames().collect()) == interleaved(decode_wav(file)));
+}
+
+#[test]
+fn gamecube_rounds_to_the_nearest_sample() {
+    let format = adpcm::Format::gamecube(vec![[[1000, 0]; 8]]);
+    let speakers = [Speaker::FrontCenter];
+    let mut decoder = adpcm::Decoder::new(format, 32000, &speakers).unwrap();
+    // The guess is 15.6 for the second sample, and 39.06 for the third
+    let frame = decoder.decode(&[5, 0x12, 0x30, 0, 0, 0, 0, 0]).unwrap();
+    assert_eq!(frame.to_i16()[..3], [32, 80, 135]);
+}
+
+#[test]
+fn sound_of_old_computers() {
+    // The references are from the description of the format and not from FFmpeg
+    check(decode_svx(data!("random-fibonacci.8svx")), data!("random-fibonacci.8svx.f32"), 0.0);
+    check(decode_svx(data!("random-exponential.8svx")), data!("random-exponential.8svx.f32"), 0.0);
+    check(decode_voc(data!("random.voc")), data!("random.voc.f32"), 0.0);
+
+    // Packed sound, more of it, silence with 8000 Hz, and two channels with the old settings
+    let mut file = data!("random.voc")[..26].to_vec();
+    for (kind, data) in [
+        (1, &[131, 1, 0x80, 0x12, 0x34][..]),
+        (2, &[0x56]),
+        (3, &[9, 0, 131]),
+        (8, &[0x83, 0xf0, 0, 1]),
+        (1, &[0, 0, 0, 0xff, 0x80, 0x80]),
+    ] {
+        file.extend([kind, data.len() as u8, 0, 0]);
+        file.extend(data);
+    }
+    let frames: Vec<Frame> = decode_voc(&file).into_iter().map(|frame| frame.unwrap()).collect();
+    let shape = |frame: &Frame| (frame.sample_rate(), frame.speakers().len(), frame.len());
+    let shapes: Vec<_> = frames.iter().map(shape).collect();
+    assert_eq!(shapes, [(8000, 1, 5), (8000, 1, 2), (8000, 1, 10), (32282, 2, 2)]);
+    let whole = decode_voc(&[&file[..26], &[1, 6, 0, 0, 131, 1, 0x80, 0x12, 0x34, 0x56]].concat());
+    let together: Vec<f32> = frames[..2].iter().flat_map(Frame::to_interleaved).collect();
+    assert_eq!(interleaved(whole), together);
+    assert_eq!(frames[3].to_interleaved()[..3], [-1.0, 127.0 / 128.0, 0.0]);
 }
 
 #[test]

@@ -137,6 +137,11 @@ impl Sound {
             2 => Some(adpcm::Format::Microsoft { block, more_factors: more_factors(content) }),
             0x11 => Some(adpcm::Format::Ima { block, bits: field(14, 2)? as u32 }),
             0x69 => Some(adpcm::Format::Xbox),
+            0x10 | 0x17 => Some(adpcm::Format::Oki),
+            0x20 => Some(adpcm::Format::Yamaha),
+            0x61 => Some(adpcm::Format::Dk4 { block }),
+            0x62 => Some(adpcm::Format::Dk3 { block }),
+            0x200 => Some(adpcm::Format::Creative),
             0x14 | 0x40 | 0x45 | 0x64 => {
                 Some(adpcm::Format::g726(field(14, 2)? as u32, code != 0x40))
             }

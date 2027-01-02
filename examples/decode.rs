@@ -7,9 +7,9 @@
 use audio_tracer::objects::Renderer;
 use audio_tracer::Speaker::*;
 use audio_tracer::{
-    ac3, adx, aiff, amr, ape, au, bink, caf, dsd, dts, g722, g729, gsm, hca, ilbc, lc3, mp1, mp2,
-    mp3, musepack, real, sbc, shorten, smacker, speex, truehd, tta, vorbis, wav, wavpack, wma,
-    DecodeError, Frame,
+    ac3, adx, aiff, amr, ape, au, bink, brstm, caf, dsd, dts, g722, g729, gsm, hca, ilbc, lc3, mp1,
+    mp2, mp3, musepack, real, sbc, shorten, smacker, smaf, speex, svx, truehd, tta, vag, voc,
+    vorbis, vox, wav, wavpack, wma, DecodeError, Frame,
 };
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -50,6 +50,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ if input.ends_with(".g729") => {
             g729::G729File::new(&file).frames().for_each(|frame| output.add(frame))
+        }
+        _ if input.ends_with(".vox") => {
+            vox::VoxFile::new(&file, 8000)?.frames().for_each(|frame| output.add(frame))
         }
         _ if input.ends_with(".gsm") => {
             gsm::GsmFile::new(&file)?.frames().for_each(|frame| output.add(frame))
@@ -128,6 +131,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             for packet in wavpack::WavPackReader::new(&file) {
                 output.add(packet.and_then(|packet| decoder.decode(packet)));
             }
+        }
+        b"Creative" => voc::VocFile::new(&file)?.frames().for_each(|frame| output.add(frame)),
+        [b'V', b'A', b'G', b'p', ..] => {
+            vag::VagFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'M', b'M', b'M', b'D', ..] => {
+            smaf::SmafFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'R', b'S', b'T', b'M', ..] => {
+            brstm::BrstmFile::new(&file)?.frames().for_each(|frame| output.add(frame))
+        }
+        [b'F', b'O', b'R', b'M', ..] if svx::SvxFile::new(&file).is_ok() => {
+            svx::SvxFile::new(&file)?.frames().for_each(|frame| output.add(frame))
         }
         [b'F', b'O', b'R', b'M', ..] => {
             aiff::AiffFile::new(&file)?.frames().for_each(|frame| output.add(frame));
